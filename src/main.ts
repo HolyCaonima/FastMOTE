@@ -12,6 +12,7 @@ import { NoGpu, openGpu, type Gpu } from './gpu/device.ts';
 import { Renderer } from './gpu/frame.ts';
 import { Governor } from './gpu/governor.ts';
 import { Loading } from './loading.ts';
+import { fogControls } from './fog-controls.ts';
 import { Panel, showTrouble, type Control, type Slide } from './panel.ts';
 import { buildMarbles, marbleField, type Marbles } from './scene/marbles.ts';
 import { Day, sunHeight } from './world/day.ts';
@@ -85,6 +86,10 @@ async function ground(gpu: Gpu, renderer: Renderer, camera: Camera): Promise<Sta
     const day = new Day(PLACE, HOURS);
     look.sun = day.sun;
     const at_ = (hours: number): void => { day.set(hours); look.sun = day.sun; };
+    const { fog } = renderer;
+    const weather = fogControls(fog, day, at_);
+    const east = Math.hypot(PLACE[0], PLACE[2]);
+    fog.direction = [-PLACE[2] / east, 0, PLACE[0] / east];
     let dragging = false;
     window.addEventListener('keydown', (event) => { if (event.code === 'KeyL') dragging = true; });
     window.addEventListener('keyup', (event) => { if (event.code === 'KeyL') dragging = false; });
@@ -141,8 +146,9 @@ async function ground(gpu: Gpu, renderer: Renderer, camera: Camera): Promise<Sta
     let lastAt = performance.now();
     let worst = 0;
     return {
-        slides: [{ label: 'Time of day', least: 0, most: 24, step: 0.02, value: () => day.hours, said: () => day.clock, set: at_ }],
+        slides: weather.slides,
         controls: [
+            ...weather.controls,
             { label: 'Let the day run', key: 'T', state: () => day.running, act: () => { day.running = !day.running; } },
             { label: 'Shadows', key: 'X', state: () => look.shadows, act: () => { look.shadows = !look.shadows; } },
             { label: 'Magenta sky', key: 'M', state: () => look.magenta, act: () => { look.magenta = !look.magenta; } },
@@ -154,6 +160,7 @@ async function ground(gpu: Gpu, renderer: Renderer, camera: Camera): Promise<Sta
             { label: 'Go to orbit', key: 'O', act: orbit },
         ],
         levers: {
+            fog,
             time: (hours?: number) => { if (hours !== undefined) at_(hours); return day.hours; },
             ground: scene, walker, governor,
             govern: (on?: boolean) => { governed = on ?? governed; return governed; },
@@ -173,8 +180,11 @@ async function ground(gpu: Gpu, renderer: Renderer, camera: Camera): Promise<Sta
         step: (seconds, gap) => {
             governor.tick(gap * 1000);
             walker.step(camera, renderer, seconds);
+            weather.animate(seconds);
+            fog.step(seconds);
             if (landing && walker.clearance < 3) {
                 const r = Math.hypot(...camera.eye);
+                fog.datum = r - RADIUS - walker.clearance;
                 still = Math.abs(r - height) < 0.01 ? still + seconds : 0;
                 height = r;
                 stood += seconds;
@@ -318,7 +328,8 @@ async function start(loading: Loading): Promise<void> {
                 panel.row('Drawn inside', `${renderer.width} x ${renderer.height}`);
                 panel.row('Shown at', `${canvas.width} x ${canvas.height}`);
                 stage.rows(panel);
-                const names = ['choose', 'build', 'charts', 'air', 'cut', 'hull', 'splat', 'wide', 'shade', 'filter', 'upscale', 'present'];
+                const names = ['choose', 'build', 'charts', 'air', 'weather climate', 'weather light', 'weather diffuse', 'weather shafts', 'weather depth', 'weather slices',
+                    'weather scan', 'weather far', 'cut', 'hull', 'splat', 'wide', 'shade', 'filter', 'upscale', 'present'];
                 names.forEach((name, i) => {
                     const t = renderer.timer.mean.get(name);
                     if (t !== undefined) panel.row(name[0]!.toUpperCase() + name.slice(1), `${t.toFixed(2)} ms`, i === 0);
@@ -340,7 +351,10 @@ declare global {
 }
 
 const loading = new Loading();
-start(loading).catch((error: unknown) => {
+const starting = options.get('scene') === 'fog'
+    ? import('./valley.ts').then(({ valley }) => valley(loading))
+    : start(loading);
+starting.catch((error: unknown) => {
     loading.fail(error);
     document.documentElement.dataset.ready = 'failed';
 });

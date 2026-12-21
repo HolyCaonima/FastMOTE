@@ -172,7 +172,10 @@ export async function ready(page: Page, seconds = 60): Promise<void> {
     for (let i = 0; i < seconds * 5; i++) {
         const state = await page.evaluate<string | null>('document.documentElement?.dataset?.ready ?? null').catch(() => null);
         if (state === 'true') return;
-        if (state === 'failed') throw new Error(await page.evaluate<string>('document.getElementById("trouble")?.textContent ?? "the page failed"'));
+        if (state === 'failed') {
+            const reason = await page.evaluate<string>('document.getElementById("trouble")?.textContent || document.getElementById("why")?.textContent');
+            throw new Error(reason || page.trouble.join('\n') || 'the page failed');
+        }
         await pause(200);
     }
     throw new Error(`the page was not ready after ${seconds} s${page.trouble.length ? `: ${page.trouble[0]}` : ''}`);

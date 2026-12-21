@@ -7,6 +7,7 @@ import type { Scene } from '../scene/scene.ts';
 import { Air, exposureFor, hazeRange } from './air.ts';
 import { Charts } from './charts.ts';
 import type { Gpu } from './device.ts';
+import { Fog } from './fog.ts';
 import { Records, structLayout } from './layout.ts';
 import { COMMON, bind, computeProgram, shaderModule } from './programs.ts';
 import { PassTimer } from './timing.ts';
@@ -105,7 +106,7 @@ const MOST_WIDE = 1 << 16;
 
 interface Back { readonly buffer: GPUBuffer; busy: boolean }
 interface Groups {
-    cut: GPUBindGroup; finish: GPUBindGroup; hull: GPUBindGroup; splat: GPUBindGroup; wide: GPUBindGroup; shade: GPUBindGroup; filter: GPUBindGroup;
+    cut: GPUBindGroup; finish: GPUBindGroup; hull: GPUBindGroup; splat: GPUBindGroup; wide: GPUBindGroup; shade: GPUBindGroup[]; filter: GPUBindGroup;
     /** The scene's own cut, if it has one. */
     show: { program: GPUComputePipeline; group: GPUBindGroup } | null;
     feet?: GPUBindGroup;
@@ -187,6 +188,7 @@ export class Renderer {
     /** The last frame shown was smoothed over time: if not, the next starts a new history. */
     private upscaling = false;
     readonly air: Air;
+    readonly fog: Fog;
     /** Made when a scene first stands in real light. Until then, empty ones. */
     charts: Charts;
     private charted = false;
@@ -209,6 +211,7 @@ export class Renderer {
         this.backs = Array.from({ length: READBACKS }, () => ({ buffer: own('back', BACK_BYTES, MAP_READ | COPY_DST), busy: false }));
         this.sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
         this.air = new Air(gpu);
+        this.fog = new Fog(gpu);
         this.charts = new Charts(gpu, false);
         this.upscaler = new Upscaler(gpu, format);
     }
@@ -226,6 +229,7 @@ export class Renderer {
             this.charts.destroy();
             this.charts = new Charts(this.gpu, true);
             await this.charts.load();
+            await this.fog.load(this.uniform, this.air, this.charts.shadows);
         }
         this.charts.forget();
         if (scene.ground) this.charts.attach(scene, this.uniform);
@@ -271,6 +275,7 @@ export class Renderer {
         const { gpu, uniform, drawing, sight, blocks, wide, seen, picture, smoothed, offsets, hullDepth, meterBuffer: meter, heights } = this;
         if (!drawing || !sight || !seen || !picture || !smoothed || !offsets || !hullDepth) throw new Error('set a size before drawing');
         const solid = hullDepth.createView();
+        const { near, far, optical, repeat, shafts, grain } = this.fog.bindings;
         const groups: Groups = {
             show: scene.attach?.({ uniform, drawing, blocks, sight }) ?? null,
             cut: bind(gpu, p.cut, uniform, scene.pages, drawing),
@@ -278,8 +283,8 @@ export class Renderer {
             hull: bind(gpu, p.hull, uniform, scene.pages, blocks),
             splat: bind(gpu, p.splat, uniform, scene.pages, drawing, scene.place, scene.look, seen, solid, wide),
             wide: bind(gpu, p.wide, uniform, scene.pages, drawing, scene.table, scene.place, scene.look, wide, seen, solid),
-            shade: bind(gpu, p.shade, uniform, seen, scene.look, picture.createView(), offsets.createView(), scene.pages, scene.place, solid, meter,
-                drawing, scene.table, sight, ...this.charts.looks, ...this.air.looks),
+            shade: far.map(out => bind(gpu, p.shade, uniform, seen, scene.look, picture.createView(), offsets.createView(), scene.pages,
+                scene.place, solid, meter, drawing, scene.table, sight, ...this.charts.looks, ...this.air.looks, near, out, optical, repeat, shafts, grain)),
             filter: bind(gpu, p.filter, uniform, picture.createView(), offsets.createView(), smoothed.createView()),
         };
         if (scene.ground) {
@@ -320,6 +325,8 @@ export class Renderer {
         const [hazeNear, hazeFar] = hazeRange(high);
         if (real) this.charts.plan(view.eye, sun, this.deep, (this.scene as { stats?: { made: number } } | null)?.stats?.made ?? 0);
         r.set('high', high);
+        this.fog.write(r, view, away - RADIUS, sun, this.width / this.height,
+            [shift[0] / this.width, shift[1] / this.height], real && !look.magenta, false, look.shadows);
         r.set('haze', look.haze);
         r.set('haze_near', hazeNear);
         r.set('haze_far', hazeFar);
@@ -385,6 +392,7 @@ export class Renderer {
             pass.end();
         };
         const tiles = [Math.ceil(width / 8), Math.ceil(height / 8)] as const;
+        let weatherDrawn = false;
         const draw = (timed: boolean): void => {
             const says = timed ? named : (label: string): GPUComputePassDescriptor => ({ label: `${label}, before` });
             const one = (label: string, program: GPUComputePipeline, group: GPUBindGroup, x: number, y = 1): void => {
@@ -430,7 +438,12 @@ export class Renderer {
             wide.setBindGroup(0, groups.wide);
             wide.drawIndirect(this.wide, 0);
             wide.end();
-            one('shade', p.shade, groups.shade, ...tiles);
+            if (!weatherDrawn) {
+                this.fog.light(encoder, named);
+                this.fog.draw(encoder, named, this.hullDepth!);
+                weatherDrawn = true;
+            }
+            one('shade', p.shade, groups.shade[this.fog.index]!, ...tiles);
             one('filter', p.filter, groups.filter, ...tiles);
         };
 

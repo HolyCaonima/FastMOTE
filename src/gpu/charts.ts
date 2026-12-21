@@ -13,6 +13,7 @@ const text = shaderText('chart');
 const constant = (name: string): number => Number(new RegExp(`const ${name}\\s*=\\s*([\\d.]+)`).exec(text)![1]);
 const SUN = constant('SUN_CHARTS'), TOP = constant('TOP_CHARTS'), ALL = constant('ALL_CHARTS'), ON_HAND = constant('ON_HAND');
 const SUN_SIZE = constant('SUN_SIZE'), TOP_SIZE = constant('TOP_SIZE'), TILE = constant('TILE');
+export { ON_HAND, SUN_SIZE };
 const KEPT = { sun: constant('SUN_KEPT'), top: constant('TOP_KEPT') };
 const FIRST_HALF = constant('FIRST_HALF');
 const HIGHEST = 26;                 // level of a chart that holds the whole world, seen from far out
@@ -44,7 +45,9 @@ interface Programs {
 
 export class Charts {
     /** What shade.wgsl binds, in its order. */
-    readonly looks: (GPUBuffer | GPUTextureView | GPUSampler)[];
+    readonly looks: [GPUBuffer, GPUTextureView, GPUTextureView, GPUTextureView, GPUTextureView, GPUSampler, GPUSampler];
+    /** The subset the fog needs for a depth comparison. */
+    get shadows(): [GPUBuffer, GPUTextureView, GPUSampler] { return [this.uniform, this.looks[1], this.nearer]; }
     /** Level of the smallest chart. */
     from = 0;
     /** Whether the charts from above are of any use from here. */

@@ -44,6 +44,42 @@ struct Frame {
     bounce  : f32,      // light thrown back by the ground, times what is true
     shift   : vec2f,    // the picture is moved by under a pixel each frame, for the upscaler: pixels
     chunks  : u32,      // the scene's chunks of 64 splats: where the second part of a shared store begins
+    fog_density : f32,  // peak extinction per metre, zero leaves the air alone
+    fog_origin : vec3f, // east, height above datum, north, in the moving weather frame
+    fog_top : f32,      // nominal top above the datum, metres
+    fog_depth : f32,    // thickness of the bank, metres
+    cloud_base : f32,
+    cloud_depth : f32,
+    cloud_density : f32,
+    weather_east : vec3f,
+    coverage : f32,
+    weather_north : vec3f,
+    shear : f32,
+    weather_sun : vec3f,
+    scatter : f32,
+    weather_motion : vec3f, // current eye relative to the last, less movement of the air
+    history : f32,
+    old_right : vec3f,
+    old_fx : f32,
+    old_up : vec3f,
+    old_fy : f32,
+    old_ahead : vec3f,
+    weather_step : f32,
+    old_axis : vec2f,
+    weather_phase : u32,
+    weather_debug : u32,
+    shafts : f32,
+    convection : f32,
+    weather_drift : vec2f,
+    wind_axis : vec2f,
+    climate_step : f32,
+    has_relief : f32,
+    weather_time : f32,
+    shell : vec4f,    // coverage, layer height in km, optical scale, camera height above layer
+    shell_wind : vec3f,
+    plume : f32,
+    vent : vec2f,
+    deck_motion : vec2f,
 }
 
 // Where the view's axis meets the picture, in pixels from its corner: the middle, moved by this frame's shift

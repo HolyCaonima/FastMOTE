@@ -58,7 +58,7 @@ export interface Gpu {
     readonly errors: string[];
 }
 
-export async function openGpu(onError: (message: string) => void): Promise<Gpu> {
+export async function openGpu(onError: (message: string) => void, scene: 'splats' | 'valley' = 'splats'): Promise<Gpu> {
     if (!navigator.gpu) {
         throw new NoGpu('This browser has no WebGPU.');
     }
@@ -69,12 +69,15 @@ export async function openGpu(onError: (message: string) => void): Promise<Gpu> 
     // Read before the checks below, so a browser without `info` must still reach their plain message.
     const maker = (adapter.info as GPUAdapterInfo | undefined)?.vendor ?? '';
     const hint = builtInHint(maker, navigator.userAgent.includes('Windows'));
-    const missing = Object.entries(REQUIRED).filter(([name]) => !adapter.features.has(name));
+    // The valley is an independent triangle scene. It has no splat stores or atomic writes.
+    const features = scene === 'splats' ? REQUIRED : {};
+    const limits = scene === 'splats' ? NEEDED : [];
+    const missing = Object.entries(features).filter(([name]) => !adapter.features.has(name));
     if (missing.length > 0) {
         throw new NoGpu(`This browser or graphics card lacks ${missing.map(([name, words]) => `${words} (${name})`).join(', ')}.${hint}`);
     }
 
-    const short = NEEDED.filter(({ limit, least }) => adapter.limits[limit] < least);
+    const short = limits.filter(({ limit, least }) => adapter.limits[limit] < least);
     if (short.length > 0) {
         const offered = short.map(({ limit, words }) => words(adapter.limits[limit])).join(' and ');
         throw new NoGpu(`This browser lets the graphics card use ${offered}; mote needs ${short.map(({ least, words }) => words(least)).join(' and ')}.${hint}`);
@@ -82,10 +85,10 @@ export async function openGpu(onError: (message: string) => void): Promise<Gpu> 
 
     const timed = adapter.features.has('timestamp-query');
     const device = await adapter.requestDevice({
-        requiredFeatures: [...Object.keys(REQUIRED), ...(timed ? ['timestamp-query'] : [])] as GPUFeatureName[],
+        requiredFeatures: [...Object.keys(features), ...(timed ? ['timestamp-query'] : [])] as GPUFeatureName[],
         requiredLimits: {
-            ...Object.fromEntries(AS_LARGE.map((name) => [name, adapter.limits[name]])),
-            ...Object.fromEntries(NEEDED.map(({ limit, least }) => [limit, least])),
+            ...Object.fromEntries((scene === 'splats' ? AS_LARGE : []).map((name) => [name, adapter.limits[name]])),
+            ...Object.fromEntries(limits.map(({ limit, least }) => [limit, least])),
         },
     }).catch((error: unknown) => {
         throw new NoGpu(`The graphics card would not start for mote: ${error instanceof Error ? error.message : String(error)}`);

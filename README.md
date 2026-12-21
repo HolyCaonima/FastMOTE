@@ -1,5 +1,33 @@
 <p align="center"><img src="assets/logo/mote-gs-banner.png" alt="mote.gs" width="600"></p>
 
+# FastMOTE · Clouds and fog
+
+Run `npm ci` with Node 24 or later, then `npm run dev`. Open the [mountain valley](http://localhost:5200/?scene=fog)
+and press **Z**. Watch the cloud above the river settle through the ridge, merge with the mist and cast shadows
+into it. Press **Z** again to lift it. Try the [cloud-to-river descent](http://localhost:5200/?scene=fog&preset=passage&tour=descent&quality=ultra&hud=0),
+[weather cycle](http://localhost:5200/?scene=fog&cycle=1), [windblown smoke](http://localhost:5200/?scene=fog&preset=plume)
+and [cloud sea](http://localhost:5200/?scene=fog&preset=inverted&view=above). Choose the preset and grid quality at the top
+of the panel. Distances are in metres above the local datum, wind in metres per second.
+
+| Keys | Both scenes |
+| --- | --- |
+| Y / Z / E | Toggle weather, lower or lift clouds, freeze weather motion |
+| L | Run or stop the 72-second weather cycle |
+| X / Q / T | Toggle shadows, weather history, time of day |
+| H / V | Toggle panel, frame rate |
+| WASD / Space / C | Move, rise, descend |
+
+In the valley **R / F / B / O** jump to the ridge, river fog, cloud base and cloud tops. **P** flies through them.
+**G** descends from the cloud tops to the river over 22 seconds. **U** shows transmittance, with white for clear
+and black for opaque. The valley uses a fixed triangle mesh, procedural trees and screen-space reflections.
+The [MOTE planet](http://localhost:5200/) uses the same weather over splats and requires `atomic-vec2u-min-max`.
+Its **F / O / U** keys keep their original walk, orbit and upscaling functions.
+
+See [weather design and validation](docs/weather.md) for the near raster grid, far integration, lighting,
+performance and limits. Run `npm run check:fog`, `npm run quality:weather` and `npm run bench:weather -- balanced 1920`.
+With FFmpeg installed, `npm run film:weather` captures a 36-second valley film in `scratch/showcase/`.
+The design notes include an optional offscreen capture for the planet.
+
 # mote.gs
 
 mote.gs is a WebGPU engine that draws whole worlds as Gaussian splats made straight from a density field, with no training,

@@ -14,6 +14,11 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "check": "tsc --noEmit && node scripts/check.ts",
+    "check:fog": "tsc --noEmit && node scripts/check-fog.ts",
+    "quality:weather": "node scripts/weather-quality.ts",
+    "film:weather": "node scripts/film-weather.ts",
+    "film:planet": "node scripts/film-planet.mjs",
+    "bench:weather": "node scripts/bench-weather.ts",
     "bench": "node scripts/bench.ts"
   },
   "devDependencies": {

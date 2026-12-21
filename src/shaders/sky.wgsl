@@ -43,3 +43,4 @@ fn air_along(high: f32, mu: f32, sun_mu: f32, nu: f32, from_: f32, to: f32, step
     return r;
 }
 const NO_GLOW = Glow(vec3f(0.0), vec3f(1.0));
+const NIGHT = vec3f(0.0013, 0.0019, 0.0034);        // it is never quite dark

@@ -3,6 +3,94 @@
 What was measured and decided, newest first. The card is an RTX 3080, the browser Chrome 159, the picture 2560 x 1440,
 unless a line says otherwise.
 
+## 2026-12-21 · Moving water, light transport and the descent
+
+The second [weather pass](weather.md) adds a 512² wind-frame moisture sheet, terrain forcing in the
+valley, a local white plume, a diffuse light volume, near contact shadows at Ultra, a spherical cloud
+LOD over MOTE and a cycle through six weather states. The valley now has a pass through the mountains,
+procedural woodland in the sun and camera passes, reflected sky and weather, and MOTE's temporal resolve.
+The comparisons with public trailers and the limits of each approximation are recorded in the design notes.
+
+The first Balanced measurement looking down through the new clouds missed the 0.02 transmittance
+target at 0.02456. Capping vertical stride and increasing the far work budget and resolution brought
+it to 0.01325. Low sun required subsampling the long segment between light map levels. A different
+stripe on cloud edges was visible in raw transmission at 24 seconds of the valley film. Sampling one
+to five times per near slab removed the wide stripes. That camera is now the sixth reference pose.
+All 18 profile and camera combinations passed at 960 × 540. The largest mean error was 0.01490.
+The largest Balanced p99 was 0.13001, so thin boundaries still deserve attention.
+
+On the RTX 3080 at 1920 × 1080, the dedicated Balanced passes took 0.522–1.147 ms at the median over
+nine weather cases, with p95 up to 1.720 ms. The full valley frame took 1.972 ms at the median in the
+ridge view, 1.227 ms with weather disabled and 2.457 ms looking down from above. The Balanced weather
+textures take 83.8 MiB. The [measurement table](weather.md#gpu-cost) includes all three profiles,
+the clear control and the scope of the timestamps. At 3840 × 2160 Ultra the ridge took 1.410 ms of
+dedicated weather work and 5.699 ms for the whole GPU frame at the median. The full planet has a different cost.
+
+The build and 32 Chrome valley checks passed. For 3,994 overlapping samples, mean transmission
+composition error was 0.00155 with zero leaks above tolerance. Chrome still lacks the planet's
+`atomic-vec2u-min-max`. Fourteen selected original MOTE checks passed on Dawn/Vulkan. The two offline
+capture commands exercise both renderers with the same weather shaders.
+
+Hand check for the owner. Open [Cloud break](http://localhost:5200/?scene=fog&preset=passage&tour=descent&quality=ultra&hud=0).
+Watch the lower right cloud on the way down. It should break into wisps without regular stripes.
+At the river, press **H** then **R** and **Z**. Look for a bright seam where the bank meets the trees,
+a horizontal cutoff in the reflection, or a sudden switch in fog density. Press **L** and then **E**
+to stop the moving front. The weather should hold still while the camera remains free.
+
+## 2026-12-21 · FastMOTE clouds and fog
+
+The [weather pipeline](weather.md) now runs over the planet and the valley. The near raster grid has
+48 slabs to 1,536 m. Farther out a reduced set of rays keeps depth samples to 28.672 km. Cloud and fog
+extinction add in each segment. A moving deep light cache shades both media and the ground, with a
+separate correction for cloud shadows in the clear air. Both media can occupy the same space.
+
+The first version with 15 quadratic far samples lost the point where the ground cuts the layer. Against
+two-metre integration the mean absolute error in transmittance from above was 0.03258 at Balanced.
+24 samples with tighter spacing near the mountains gave 0.01992. Keeping 16 depth knots and two more
+planes for the surface light, transmittance and depth gave 0.01120. A single test of bilinear depth left
+thin dark lines through the cloud. Weighting the four neighbours separately removed most of those lines
+and lowered the error to 0.01019. The worst p99 error in those five views was still 0.11126.
+
+`npm run check:fog` passed 26 checks on the RTX 3080, including the composition of overlapping banks.
+645 semi-transparent sample pairs gave a mean transmittance residual of 0.00180 and zero leaks above
+the 0.02 tolerance. `npm run build` passed. The installed Windows browser still lacks
+`atomic-vec2u-min-max`, so the original `npm run check` stops at device creation.
+The same shaders ran on native Dawn/Vulkan over MOTE splats. Fourteen selected original checks passed
+there. At 1920 × 1080 in the Chrome valley the Balanced dedicated weather passes spanned 0.310–0.440 ms
+at the median across seven views. The weather textures take 69.5 MiB at Balanced. The ridge's full GPU
+frame measured 0.891 ms with weather and 0.488 ms without it. See weather.md for tails and sampling details.
+
+By eye, use the valley and press Z twice, waiting for the cloud to settle before lifting it. Check that
+the ridge remains visible in front of distant water. Try P, then jump from O to F. Look for a bright seam
+at the join, a stale silhouette after the cut, or light appearing through opaque water. Check the same
+descent over the planet on a browser supporting the splat atomics.
+
+## 2026-12-21 · FastMOTE valley fog
+
+The planet keeps its splats, shadow charts and atmosphere. A second scene at `?scene=fog` puts the same weather over
+a fixed valley drawn with triangles. The valley uses the field's noise and ridge octave, a single sun chart and the
+planet's sky and haze. It runs on the Windows machine where Chrome does not offer 64-bit atomic splat writes.
+
+The new near field covers 256 × 144 columns with 64 slabs, whose edges at i² metres reach 4096 m along the view.
+One instanced draw clips the quads against the layer and deposits extinction and its sunlit share into an 8 × 8
+atlas. One compute pass integrates each column front to back using Beer transmittance. The last sample for each
+pixel comes from its own surface depth, or the end of the column for sky. The atlas and prefix take 27 MiB together.
+The layer follows a fixed altitude set at landing. Lift moves it through the terrain. Wind shifts world-space noise,
+with shear at smaller scales. The base atmosphere continues to supply the sun colour, sky light and distant haze.
+
+A single shadow comparison per slab gave rows of bright teeth in shafts of low sunlight. Four taps along the slab
+reduced them. Self-shadow uses an estimate of the path to the local layer top and one density probe. Thin distant
+features can soften or step. There is no fluid simulation or wind motion vector for the planet's temporal upscaler.
+No timing comparison with a ray marcher was made.
+
+On the RTX 3080, `npm run check:fog` checked stillness, wind, zero density, lift, shadows, night, both cameras and
+the planet shading pipeline. The ordinary Chrome suite stopped at the missing `atomic-vec2u-min-max` feature.
+A separate native Dawn Vulkan run drew the real planet at 1280 × 720, with and without fog at 180 m and 3 m above
+the starting point. Fourteen selected checks of records, spheres, shadows, sky light and GPU errors passed on Vulkan.
+
+By eye, press Y above the valley and watch the ridge cut across the bank. At zero wind the fog should stay put.
+Press F in the valley, raise Lift and look for haze left on nearby rocks after the layer has cleared them.
+
 ## 2026-12-20: shade under rocks, and smoother shadows
 
 With the square steps gone (below), these still showed: a bright strip with teeth on the snow under a boulder, which jumped as the

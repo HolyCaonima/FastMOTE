@@ -13,6 +13,7 @@ export const byId = <T extends HTMLElement>(id: string): T => {
 export interface Control {
     readonly label: string;
     readonly key: string;
+    readonly quick?: boolean;
     /** A switch reports its state; a plain action returns nothing. */
     readonly state?: () => boolean;
     readonly act: () => void;
@@ -50,6 +51,9 @@ export class Panel {
             act: () => { this.rateShown = !this.rateShown; this.place(); },
         }];
         const box = byId('controls');
+        const shortcuts = document.createElement('div');
+        shortcuts.className = 'controls shortcuts';
+        if (controls.some(c => c.quick)) byId('weather-tools').after(shortcuts);
         for (const slide of slides) {
             const label = document.createElement('label');
             const said = document.createElement('output');
@@ -68,7 +72,7 @@ export class Panel {
             key.textContent = control.key;
             button.append(control.label, key);
             button.addEventListener('click', () => this.run(control));
-            box.append(button);
+            (control.quick ? shortcuts : box).append(button);
             this.buttons.push({ control, button });
         }
         window.addEventListener('keydown', (event) => {

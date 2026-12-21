@@ -219,6 +219,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let counted = min(count + 1.0, U.most);
     var alpha = clamp(confidence / counted, 1.0 / U.most, 1.0);
     alpha = max(alpha, uncovered);
+    // Clouds have their own reprojection. Ground velocity does not follow the
+    // wind, so reduce the second history where luminance changes coherently.
+    if (F.history > 0.0 && F.fog_density + F.cloud_density + F.plume > 0.0) {
+        alpha = max(alpha, 0.35 * smoothstep(0.008, 0.055, abs(y_past.x - mean.x) - spread.x));
+    }
     // History that had to be pulled far into the box is let go a little faster, so a missed trail fades quickly.
     alpha = max(alpha, smoothstep(0.03, 0.25, strayed) * 0.45);
     textureStore(result, id.xy, vec4f(scrub(mix(rgb(clipped), now, alpha)), counted / U.most));

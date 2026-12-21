@@ -2,25 +2,10 @@
  * WHY: `npm run bench`. Times the passes in real Chrome. A card that is busy with something else gives
  * wrong numbers and gets in the owner's way, so this looks first and leaves a busy card alone.
  */
-import { execFileSync } from 'node:child_process';
+import { load } from './idle.ts';
 import type { Report } from '../src/bench/bench.ts';
 import { openPage, ready } from './chrome.ts';
 import { serve } from './serve.ts';
-
-/** Percent busy, the highest of a few looks, or null where the tool is missing. */
-async function load(): Promise<number | null> {
-    let most = 0;
-    for (let i = 0; i < 5; i++) {
-        try {
-            const text = execFileSync('nvidia-smi', ['--query-gpu=utilization.gpu', '--format=csv,noheader,nounits'], { encoding: 'utf8' });
-            most = Math.max(most, Number(text.trim().split('\n')[0]));
-        } catch {
-            return null;
-        }
-        await new Promise((done) => { setTimeout(done, 300); });
-    }
-    return most;
-}
 
 const before = await load();
 if (before !== null && before > 20 && !process.argv.includes('--anyway')) {
