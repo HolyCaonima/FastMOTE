@@ -28,16 +28,17 @@ fn incident(ray: vec3f) -> Lighting {
     return Lighting(direct, SUN_POWER * sun_through(upper, mu), sky_light, bounce, orders, smoothstep(0.56, 0.99, nu));
 }
 fn indirect_water(p: vec3f, cloud: bool) -> vec2f {
-    let span = weather_span(cloud);
+    let span = light_span(transport, p, cloud, repeat_);
     let y = (p.y - span.x) / span.y;
     if (y >= 1.0 || weather_rate(cloud) == 0.0) { return vec2f(1.0); }
-    let uv = p.xz / SKY_PERIOD;
+    let uv = light_uv(p.xz);
     let slant = uv + sun_slope() * (span.y * (0.5 - y) / SKY_PERIOD);
     let count = f32(textureDimensions(transport).z);
-    let h = (saturate(y) * (count - 1.0) + 0.5) / count;
+    let h = (saturate(y) * (count - 1.0 - f32(F.planet)) + 0.5) / count;
     let sun = textureSampleLevel(transport, repeat_, vec3f(slant, h), 0.0).xy;
     let sky = textureSampleLevel(transport, repeat_, vec3f(uv, h), 0.0).zw;
-    return select(vec2f(sun.y, sky.y), vec2f(sun.x, sky.x), cloud);
+    let value = select(vec2f(sun.y, sky.y), vec2f(sun.x, sky.x), cloud);
+    return mix(vec2f(1.0), value, vec2f(light_weight(slant), light_weight(uv)));
 }
 // m = density, ground visibility, solar optical depth and sky optical depth.
 fn scatter_light(L: Lighting, m: vec4f, p: vec3f) -> vec3f {
@@ -45,7 +46,12 @@ fn scatter_light(L: Lighting, m: vec4f, p: vec3f) -> vec3f {
     let sun = mix(L.beam, L.upper, f);
     let tau = max(m.z, 0.0);
     let local = exp(-tau);
-    let indirect = indirect_water(p, true) * indirect_water(p, false);
+    var indirect = indirect_water(p, true) * indirect_water(p, false);
+    if (F.planet != 0u) {
+        let span = light_span(transport,p,true,repeat_);
+        let uv = light_uv(p.xz + sun_slope() * (span.x + 0.5 * span.y - p.y));
+        indirect.x = mix(exp(-tau * 0.34), indirect.x, light_weight(uv));
+    }
     let powder = 1.0 - exp(-235.0 * m.x);
     let multiple = F.scatter * (0.38 + 0.62 * powder);
     let paths = vec4f(local, exp(-0.52 * tau), indirect.x, sqrt(indirect.x));

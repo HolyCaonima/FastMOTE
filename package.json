@@ -17,6 +17,10 @@
     "check:fog": "tsc --noEmit && node scripts/check-fog.ts",
     "quality:weather": "node scripts/weather-quality.ts",
     "film:weather": "node scripts/film-weather.ts",
+    "build:native": "powershell.exe -NoProfile -File native/build.ps1",
+    "view:planet": "FastMOTE.exe",
+    "check:planet": "node scripts/check-planet.mjs",
+    "bench:planet": "node scripts/bench-planet.mjs",
     "film:planet": "node scripts/film-planet.mjs",
     "bench:weather": "node scripts/bench-weather.ts",
     "bench": "node scripts/bench.ts"

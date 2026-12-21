@@ -75,12 +75,23 @@ struct Frame {
     climate_step : f32,
     has_relief : f32,
     weather_time : f32,
-    shell : vec4f,    // coverage, layer height in km, optical scale, camera height above layer
-    shell_wind : vec3f,
+    planet : u32,       // globe weather enabled even with no nearby medium
+    world_drift : vec3f, // displacement of detail in Earth-fixed metres
+    spin : vec3f,       // prevailing velocity = cross(spin, surface normal)
+    globe_eye : vec3f,  // metre residual, modulo 65536, after drift
+    land_limit : f32,   // max altitude bound of weather, metres
+    smoke_site : vec3f, // emitter in the current eye tangent frame
+    smoke_dt : f32,
+    smoke_wind : vec2f,
+    smoke_time : f32,
+    light_offset : vec2f,
     plume : f32,
     vent : vec2f,
     deck_motion : vec2f,
 }
+
+const SMOKE_ORIGIN = vec3f(0.5, 0.16, 0.5);
+const SMOKE_SIZE = 6.0;
 
 // Where the view's axis meets the picture, in pixels from its corner: the middle, moved by this frame's shift
 // (src/gpu/upscaler.ts). Every pass that goes between a pixel and a direction asks here, or the passes would draw

@@ -1,4 +1,4 @@
-//! uses light chart air sky fog-grid weather-space weather-density weather-shadow weather-contact weather-visibility weather-scatter weather-air weather-source
+//! uses light chart air sky fog-grid weather-space weather-globe weather-horizon weather-local weather-density weather-shadow weather-contact weather-visibility weather-scatter weather-air weather-source
 // WHY: beyond the raster grid, skip clear intervals analytically. Keep depth
 // knots so a hill, the sky and a camera inside the cloud can share a column.
 // Temporal reconstruction follows the moving water, independently of terrain.
@@ -21,6 +21,7 @@
 @group(0) @binding(16) var stops : texture_2d<f32>;
 @group(0) @binding(17) var shafts : texture_3d<f32>;
 @group(0) @binding(18) var climate : texture_2d<f32>;
+@group(0) @binding(20) var world : texture_cube<f32>;
 @group(0) @binding(19) var transport : texture_3d<f32>;
 
 // Extend by one column on each side for bilinear reconstruction. Keep the full
@@ -86,6 +87,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let hit = min(WEATHER_RANGE, textureLoad(stops, id.xy, 0).g);
     let end = min(beyond(id.xy, size.xy), max(select(JOIN, low.y, low.y > low.x), select(JOIN, high.y, high.y > high.x)));
     let L = incident(ray);
+    let view = ray/len;
+    let phase = horizon_phase(view);
     let near_t = textureSampleLevel(near_field, level_, vec3f(uv, 1.0), 0.0).a;
     let jitter = select(0.5, 0.12 + 0.76 * fract(unit(hash2(id.x, id.y)) + f32(F.weather_phase) * 0.618034), F.history > 0.0);
     var light = vec3f(0.0);
@@ -100,7 +103,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         let stop = min(edge, end);
         if (z < stop && left * near_t > 0.002) {
             // Keep a strict work bound even for a grazing ray through two decks.
-            for (var j = 0; j < 28 && z < stop; j++) {
+            let narrow = F.planet != 0u && abs(beam.y) > 0.6 && edge > 18000.0;
+            let budget = select(select(24, 44, F.planet != 0u && F.weather_step <= 1.0), 78, narrow);
+            for (var j = 0; j < budget + 4 && z < stop; j++) {
                 let in_low = z >= low.x && z < low.y;
                 let in_high = z >= high.x && z < high.y;
                 if (!in_low && !in_high) {
@@ -114,22 +119,73 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
                 let until = min(min(next, boundary), select(next, hit, z < hit));
                 // A steep ray through the valley pool can cross it in one far
                 // step. Bound the vertical stride as well as its world length.
-                let stride_y = select(min(27.0, F.cloud_depth / 24.0), min(9.0, F.fog_depth / 12.0), in_low);
-                let world = (select(51.0, 27.0, in_low) + z * 0.011) * F.weather_step / len;
+                var fog_here = in_low;
+                var clearance = 0.0;
+                var cloud_clearance = 0.0;
+                if (F.planet != 0u) {
+                    let xz = beam.xz * z;
+                    let level = F.fog_origin.y + beam.y*z + dot(xz,xz) / 12742000.0;
+                    let datum = air_column(normalize(ray*z - F.middle)).a;
+                    let terrain = globe_land(xz, datum);
+                    clearance = select(1e6, max(0.0, abs(level - terrain - F.fog_top + 0.5*F.fog_depth) - 0.5*F.fog_depth), in_low);
+                    fog_here = clearance < 90.0;
+                    let base = F.cloud_base + mix(terrain,datum,smoothstep(0.0,450.0,F.cloud_base));
+                    cloud_clearance = max(0.0,abs(level - base - 0.5*F.cloud_depth) - 0.5*F.cloud_depth);
+                }
+                var stride_y = select(min(27.0, F.cloud_depth / 24.0), min(9.0, F.fog_depth / 12.0), fog_here);
+                if (!in_high && !fog_here) { stride_y = max(stride_y, clearance * 0.5); }
+                var step_m = (select(51.0, 27.0, fog_here) + z * 0.011) * F.weather_step / len;
+                var clear_m = 0.0;
+                if (F.planet != 0u) {
+                    let air_step = select(27.0 + z*0.006, 13.0 + z*0.003, fog_here);
+                    let empty = min(clearance,select(clearance,cloud_clearance,in_high));
+                    // A safety margin for relief variation. Outside the
+                    // streamed chart both bases vary on the much wider cube
+                    // lattice. Never jump a depth knot or an opaque endpoint.
+                    let broad = max(abs(beam.x),abs(beam.z))*z > 12288.0;
+                    clear_m = min(max(0.0, empty - 18.0) * select(0.39,0.78,broad), select(390.0,970.0,broad));
+                    step_m = max(air_step * F.weather_step, clear_m) / len;
+                    stride_y = max(stride_y, clear_m);
+                }
                 let vertical = stride_y * min(F.weather_step, 1.0) / max(abs(beam.y), 0.001);
-                let nominal = min(world, vertical);
-                let dz = min(until - z, max(nominal, (until - z) / max(1.0, f32(24 - j))));
+                let nominal = min(step_m, vertical);
+                let dz = min(until - z, max(nominal, (until - z) / max(1.0, f32(budget - j))));
+                if (clear_m > 0.0 && dz * len <= clear_m * 1.001) {
+                    z += dz;
+                    continue;
+                }
                 let at = z + dz * jitter;
                 let p = F.fog_origin + beam * at + vec3f(0.0, dot(beam.xz, beam.xz) * at * at / 12742000.0, 0.0);
-                let sigma = water(p, dz * len * 0.21) * (1.0 - smoothstep(0.74 * limit, limit, at));
+                var footprint = dz * len * 0.21;
+                if (F.planet != 0u) {
+                    footprint = max(footprint, smoothstep(18000.0,WEATHER_RANGE,at*len)*at*len/F.focal);
+                }
+                var media = vec2f(0.0);
+                var orbital = 0.0;
+                if (F.planet != 0u) {
+                    media = planet_media(p, footprint);
+                    orbital = smoothstep(13500.0, 27000.0, at*len);
+                } else {
+                    media.x = water(p, footprint) * (1.0 - smoothstep(0.74 * limit, limit, at));
+                }
+                let sigma = media.x + media.y;
                 if (sigma > 0.000001) {
-                    let tau = contact_tau(p, at * len);
-                    let above = water_tau(p, true);
-                    var visible = 1.0;
-                    if (at < 6500.0 && p.y < 2100.0) {
-                        visible = mix(lit_fraction(ray * at, ray * dz), 1.0, smoothstep(4400.0, 6500.0, at));
+                    var source = vec3f(0.0);
+                    if (orbital < 1.0) {
+                        let tau = contact_tau(p, at * len);
+                        let above = water_tau(p, true);
+                        var visible = 1.0;
+                        if (at < 6500.0 && p.y < 2100.0) {
+                            visible = mix(lit_fraction(ray * at, ray * dz), 1.0, smoothstep(4400.0, 6500.0, at));
+                        }
+                        source = scatter_light(L, vec4f(sigma, visible, tau, above), p);
                     }
-                    let source = scatter_light(L, vec4f(sigma, visible, tau, above), p);
+                    if (orbital > 0.0) {
+                        let point = ray * at - F.middle;
+                        let distant = horizon_source(point,p.y*0.001,normalize(point),view,phase,media,
+                                                     vec2f(F.cloud_density,F.fog_density),footprint,0.0);
+                        source = mix(source, distant, orbital);
+                    }
                     let t = exp(-sigma * dz * len);
                     let w = left * (1.0 - t);
                     light += w * droplet(source, uv, at * len * 0.001);

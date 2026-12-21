@@ -85,11 +85,16 @@ fn smoke_at(p: vec3f, footprint: f32) -> f32 {
 }
 
 fn water_at(p: vec3f, footprint: f32, cloud: bool, coarse: bool) -> f32 {
+    if (F.planet != 0u) { return planet_water(p, footprint, cloud, coarse); }
     var sigma = bank_at(p, footprint, cloud, coarse);
     if (!cloud && F.plume > 0.0) { sigma += smoke_at(p, footprint); }
     return sigma;
 }
 
 fn water(p: vec3f, footprint: f32) -> f32 {
+    if (F.planet != 0u) {
+        let sigma = planet_media(p,footprint);
+        return sigma.x + sigma.y;
+    }
     return water_at(p, footprint, false, false) + water_at(p, footprint, true, false);
 }

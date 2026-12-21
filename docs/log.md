@@ -3,6 +3,66 @@
 What was measured and decided, newest first. The card is an RTX 3080, the browser Chrome 159, the picture 2560 x 1440,
 unless a line says otherwise.
 
+## 2026-12-21 · Windows launcher
+
+Double-click `start.bat` at the project root to open FastMOTE. It builds the native app only if
+the executable is missing. Running the launcher from `scratch` with `--verify --validation` passed
+the native probes with zero validation errors. By hand, press **3** to check that the descent starts.
+
+## 2026-12-21 · Standalone Win32 Vulkan renderer
+
+FastMOTE.exe owns the Vulkan instance, device, Win32 presentation surface, swapchain, pipeline
+layouts, descriptors, image and buffer memory, command buffers and fences. The embedded QuickJS-NG
+runtime executes the shared graph and the input, camera and weather logic. Naga translates the
+shader sources offline. The executable imports vulkan-1.dll, USER32, GDI32 and KERNEL32. The old
+preview, local frame server and Node GPU binding are no longer used. The earlier timings below are
+historical. The original browser code remains available for regression work.
+
+The circular brightness jump reported in a high-altitude screenshot reproduced near the 28.672 km
+join. Matching transmission was insufficient. Both integrators now use the same incident radiance
+there. At 11 heights the largest relative change between successive samples of mean green radiance
+divided by opacity was 0.51%. Four near-integral reference comparisons gave mean absolute transmission
+errors of 0.0052 to 0.0164. Numeric probes and 240 frames of hidden Win32 presentation passed Vulkan
+validation. See [weather notes](weather.md) for the settings, measurements and outstanding limits.
+In Balanced, 240 GPU timestamp samples across a 1080p descent measured 10.52 ms median and 14.93 ms
+at p95 on the RTX 3080. CPU scripting, presentation and recording are excluded.
+
+**By hand** open FastMOTE.exe. Use **F1** to look for a circular change of brightness. Run **3**
+to descend, then press **2** and wait several seconds. Freeze with **E** and strafe to check that
+the smoke stays put. Unfreeze and press **Z** to bring cloud into the terrain. Try **F11** to
+switch between the window and full screen. Look for a black frame or a stretched image on resize.
+
+## 2026-12-21 · Planetary weather down to a nearby smoke source
+
+Replaced the independent orbital pattern and the planet's repeating local bank with one advected
+384² × 6 climate and a shared 3D density function. The same weather state feeds the near raster grid,
+distant rays, spherical continuation and light caches. Ground mist and descending clouds sample streamed
+SDF relief. A terrain-aware 6 m velocity and density patch adds thin smoke to the near integral. The valley
+keeps its previous inputs for regression. The [weather notes](weather.md) describe the approximations,
+validation and measured costs. The native viewer uses the same MOTE pipeline and feature requirements.
+
+Three failures changed the implementation. The same location had a 265 m cloud-base difference with two
+climate resolutions, so all profiles now use the same simulation lattice. Across the radial join the
+mean transmission of one framed cloud varied by 0.104. Matching filter footprints and resolving the
+small features on both sides reduced this to 0.0164. At sunset the hull behind the visible splats
+caused bright bands on slopes. Taking the nearer of the splat and hull depths removed the bands.
+Local T at four poses differs from 2 m reference quadrature by 0.0048–0.0158 on average.
+The GPU probes check 4,096 fixed positions, the 12 cube seams,
+advection, ground height, settling, smoke and the join. The valley passed its 32 checks and 18 quality
+comparisons. Native Dawn passed 14 selected original MOTE checks. This Chrome installation still lacks
+64-bit atomics, so the complete browser planet suite stops during device creation.
+
+At 1920 × 1080 on an RTX 3080, over 240 samples along the descent, median and p95 whole GPU times
+were 10.355 / 14.615 ms in Fast, 11.600 / 17.433 ms in Balanced and 14.680 / 21.365 ms in Ultra.
+These exclude readback and viewer delivery. Full higher-order scattering and long-distance transport
+of smoke remain open problems.
+
+**By hand** run `npm run view:planet`. Click **连续降落**
+and watch for a ring, a disappearing cloud or a jump in terrain lighting near the join. At ground level
+press **2**, wait for smoke to rise, press **E** and sidestep. The source should stay in place. Unfreeze,
+press **Z** and look along a ridge for floating fog or leaked light. Try the storm and sunset presets.
+On a compatible browser the main page also supports **3** for the flight and **1** for the weather cycle.
+
 ## 2026-12-21 · Moving water, light transport and the descent
 
 The second [weather pass](weather.md) adds a 512² wind-frame moisture sheet, terrain forcing in the

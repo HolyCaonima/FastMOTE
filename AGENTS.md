@@ -1,8 +1,19 @@
-# mote: notes for agents working here
+# FastMOTE
 
-An experimental engine whose world is a distance field and whose only primitive is the splat.
-**Plan of record: `docs/plan.md`** (seven steps, one session each). **What was measured and decided: `docs/log.md`**, newest
-first. Read both before changing anything, and add to the log when a step ends.
+## 项目目标
+
+为大型开放世界游戏打造统一的实时云、雾、薄烟渲染系统。目标是**全面超越《刺客信条：影》《星球大战：亡命之徒》等顶尖 AAA 游戏的体渲染**。
+
+- **从星球尺度到社交尺度连续过渡**。从轨道穿云落地，走进人与人之间的薄烟，整个过程中的介质位置、形态和光照都要连贯。
+- **统一云、雾、烟的空间坐标、消光、散射和遮蔽计算**。云能随风演化、贴地成雾、再度抬升，薄烟能与云雾混合并响应环境。
+- **不限定图形 API、数据结构或算法**。MOTE 是试验场，Vulkan 是当前实现。可以从第一性原理重新设计渲染管线，重点探索利用 GPU 光栅化突破传统 Ray Marching 的性能瓶颈。保留本地应用入口，不依赖浏览器或 Dawn。
+- **在可比条件下逐项验证**画质、物理可信度、动态表现、时序稳定性、帧耗和显存效率。记录实测结果、退化和未验证项，有证据再宣称领先。
+
+## MOTE baseline
+
+The original terrain engine draws a distance field with splats. Its seven-step plan in `docs/plan.md` and the
+browser-specific notes below describe that implementation. They do not constrain the volumetric architecture.
+Read the plan and `docs/log.md` before changing anything, and add to the log when a step ends.
 
 ## Rules
 

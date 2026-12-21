@@ -1,8 +1,50 @@
 <p align="center"><img src="assets/logo/mote-gs-banner.png" alt="mote.gs" width="600"></p>
 
-# FastMOTE · Clouds and fog
+# FastMOTE · Planetary clouds, fog and smoke
 
-Run `npm ci` with Node 24 or later, then `npm run dev`. Open the [mountain valley](http://localhost:5200/?scene=fog)
+**Windows x64** · Run `FastMOTE.exe` from the project root. The app opens a Win32 window and draws
+directly into a Vulkan 1.3 swapchain. It needs a graphics driver with 64-bit buffer atomics, dynamic
+rendering, large storage buffers and enough device memory for the planet. The executable embeds its
+scripts, shader binaries and license notices.
+
+| Action | Input |
+| --- | --- |
+| Orbit to ground in 24 seconds, interrupt flight | 3 |
+| Orbit, high-altitude join, cloud tops, in cloud, low altitude, ground | O, F1, F2, F3, F4, F5 |
+| Move, ascend, descend, look and adjust speed | WASD, Space, C, left drag, wheel |
+| Place thin smoke near the landing point | 2 |
+| Cycle weather, lower or lift clouds, freeze simulation | 1, Z, E |
+| Toggle weather or temporal reconstruction | Y, Q |
+| Reset, full screen, leave full screen or quit | R, F11, Esc |
+
+The **天气** and **参数** menus select presets and adjust cloud and fog properties, smoke, wind,
+scattering, shafts and time of day. Balanced is the default. Run `FastMOTE.exe --fast` or
+`FastMOTE.exe --ultra` to change quality.
+
+## Build the desktop app
+
+Use Visual Studio 2022 with Desktop development with C++, a Windows SDK, Vulkan SDK 1.3.290 or
+newer with `spirv-val` on PATH, CMake 3.24+, rustup and Node 24+. From this folder run
+
+```powershell
+npm run build:native
+.\FastMOTE.exe
+```
+
+The first build downloads a pinned QuickJS-NG archive and a workspace-local Rust toolchain.
+Naga compiles the WGSL sources to SPIR-V offline. CMake links the C++ Vulkan renderer and
+QuickJS-NG into the executable. Node and the build tools are unnecessary on the target machine.
+See [weather design and checks](docs/weather.md) for details.
+
+- `npm run check:planet` runs numeric probes and an automated window test under Vulkan validation.
+- `npm run bench:planet -- balanced` measures a 1080p descent with idle checks and GPU timestamps.
+- `npm run film:planet` sends the Ultra flight to FFmpeg and writes `scratch/showcase/planet-flight.mp4`.
+
+## Optional legacy browser regression scenes
+
+Use `npm run dev` to start the original browser test harness.
+
+With the dev server running, open the [mountain valley](http://localhost:5200/?scene=fog)
 and press **Z**. Watch the cloud above the river settle through the ridge, merge with the mist and cast shadows
 into it. Press **Z** again to lift it. Try the [cloud-to-river descent](http://localhost:5200/?scene=fog&preset=passage&tour=descent&quality=ultra&hud=0),
 [weather cycle](http://localhost:5200/?scene=fog&cycle=1), [windblown smoke](http://localhost:5200/?scene=fog&preset=plume)
@@ -12,7 +54,7 @@ of the panel. Distances are in metres above the local datum, wind in metres per 
 | Keys | Both scenes |
 | --- | --- |
 | Y / Z / E | Toggle weather, lower or lift clouds, freeze weather motion |
-| L | Run or stop the 72-second weather cycle |
+| L in the valley, 1 on the planet | Run or stop the 72-second weather cycle |
 | X / Q / T | Toggle shadows, weather history, time of day |
 | H / V | Toggle panel, frame rate |
 | WASD / Space / C | Move, rise, descend |

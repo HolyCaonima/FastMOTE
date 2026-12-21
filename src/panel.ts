@@ -78,7 +78,7 @@ export class Panel {
         window.addEventListener('keydown', (event) => {
             if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
             if (event.code === 'KeyH') { this.toggle(); return; }
-            const hit = controls.find((c) => event.code === `Key${c.key}`);
+            const hit = controls.find((c) => event.code === (/^\d$/.test(c.key) ? `Digit${c.key}` : `Key${c.key}`));
             if (hit) this.run(hit);
         });
         this.toggler.addEventListener('click', () => this.toggle());

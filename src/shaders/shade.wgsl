@@ -1,4 +1,4 @@
-//! uses light chart sun dome air sky sky-view fog-grid weather-space weather-shadow weather-air fog-view weather-orbit
+//! uses light chart sun dome air sky sky-view fog-grid weather-space weather-shadow weather-air fog-view weather-globe weather-horizon weather-orbit
 // WHY: closes gaps, then turns the winning splat of each pixel into light. One look-up a pixel: the
 // material was worked out when the splat was made, so this costs the same whatever the world is made of.
 
@@ -33,7 +33,8 @@ struct Meter { gaps : atomic<u32>, open : atomic<u32> }
 @group(0) @binding(26) var opacity : texture_3d<f32>;
 @group(0) @binding(27) var repeat_ : sampler;
 @group(0) @binding(28) var shafts : texture_3d<f32>;
-@group(0) @binding(29) var global_noise : texture_3d<f32>;
+@group(0) @binding(29) var grain : texture_3d<f32>;
+@group(0) @binding(30) var world : texture_cube<f32>;
 
 fn near_at(p: vec2i) -> f32 { return bitcast<f32>(seen[u32(p.y) * u32(F.width) + u32(p.x)].y); }
 
@@ -96,7 +97,7 @@ fn in_the_open(rel: vec3f, colour: vec3f, n: vec3f, rough: f32, view: vec3f, cel
     let up = normalize(from_middle);
     let high = max(0.0, length(from_middle) * 0.001 - SEA);
     let sun_mu = dot(F.sun, up);
-    var sun = SUN_POWER * sun_through(high, sun_mu) * weather_shadow(rel);
+    var sun = SUN_POWER * sun_through(high, sun_mu) * planet_shadow(rel, high, sun_mu);
     let open = sun;
     if (dot(n, F.sun) > 0.0 && sun.x > 0.0 && (F.flags & NO_SHADOWS) == 0u) { sun *= sun_free(rel, n, cell, 12u); }
 

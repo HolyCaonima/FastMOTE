@@ -6,9 +6,11 @@
 @group(0) @binding(1) var repeat_ : sampler;
 @group(0) @binding(2) var incident_field : texture_storage_3d<rgba16float, write>;
 
+override metadata : u32 = 0;
 fn energy(p: vec3f) -> vec4f {
-    let edge = 0.5 / f32(textureDimensions(optical).z);
-    let uvw = vec3f(p.xy, clamp(p.z, edge, 1.0 - edge));
+    let size = f32(textureDimensions(optical).z);
+    let depth = size - f32(metadata);
+    let uvw = vec3f(p.xy, clamp(p.z * depth, 0.5, depth - 0.5) / size);
     return exp(-textureSampleLevel(optical, repeat_, uvw, 0.0) * vec4f(0.52, 0.56, 0.74, 0.72));
 }
 
@@ -16,7 +18,13 @@ fn energy(p: vec3f) -> vec4f {
 fn main(@builtin(global_invocation_id) id : vec3u) {
     let size = textureDimensions(incident_field);
     if (any(id >= size)) { return; }
-    let cell = 1.0 / vec3f(size);
+    if (metadata != 0u && id.z == size.z - 1u) {
+        let depth = f32(textureDimensions(optical).z);
+        let uv = (vec2f(id.xy) + 0.5) / vec2f(size.xy);
+        textureStore(incident_field, id, textureSampleLevel(optical, repeat_, vec3f(uv, 1.0 - 0.5 / depth), 0.0));
+        return;
+    }
+    let cell = 1.0 / vec3f(vec3u(size.xy, size.z - metadata));
     let p = (vec3f(id) + 0.5) * cell;
     let r = 0.68 * cell;
     let local = energy(p);

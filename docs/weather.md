@@ -1,5 +1,27 @@
 # Unified weather in FastMOTE
 
+The primary application is `FastMOTE.exe` on Windows. See the [README](../README.md) for the build
+and keys. **F1** jumps to the high-altitude transition. **3** flies through it from orbit. **F5** jumps
+to the landing site and **2** places smoke roughly 3.25 m ahead. **Z** lowers the cloud. **E** freezes
+simulation so lateral movement can expose sliding, an abrupt change of lighting or a misplaced plume.
+
+## Native Vulkan application
+
+[Win32](../native/main.cpp) owns the message loop and native menus. The [C++ renderer](../native/gpu.hpp)
+selects a Vulkan 1.3 graphics, compute and presentation queue. It owns device memory, dynamic rendering,
+compute and graphics pipelines, descriptor sets, barriers, a FIFO swapchain and two frame slots. Each
+slot retains its resources until its fence signals. Normal display writes directly to the swapchain.
+The CPU reads small terrain and collision probes. Full image readback is confined to checks and recording.
+
+[The offline compiler](../native/shaders/src/main.rs) uses Naga and reflects the descriptor bindings
+for each entry point. The two splat programs pack reciprocal depth and the splat index into a Vulkan
+64-bit unsigned atomic maximum. The manifest fixes terrain storage at `roomOf(1)`. A runtime guard rejects
+other sizes. The [embedded graph](../native/graph.js) translates the shared TypeScript pass descriptions
+to Vulkan commands through QuickJS-NG. Vite bundles the graph at build time. The native app contains
+no browser engine, HTTP transport, online shader translation or JavaScript server.
+
+## Valley comparison
+
 Try [the 22-second descent](http://localhost:5200/?scene=fog&preset=passage&tour=descent&quality=ultra&hud=0)
 or [the moving valley](http://localhost:5200/?scene=fog&quality=ultra). **G** starts a glide from above the
 deck. **Z** moves the deck itself down into the mist and back. **L** starts or stops a 72-second cycle
@@ -24,21 +46,46 @@ and [Inside Anvil](https://www.ubisoft.com/en-us/game/assassins-creed/news/3aw71
 [Guerrilla’s Nubis³](https://www.guerrilla-games.com/read/nubis-cubed) is another reference for flying through
 a dense cloud. The engineering choices below and all measurements refer only to FastMOTE.
 
-## One optical path
+## Planetary state
 
-[Weather state](../src/gpu/fog.ts) holds a fixed local chart, a wind displacement accumulated in double
-precision, and a local height datum. The valley uses river level, the planet the first landing elevation.
+[The weather controller](../src/gpu/fog.ts) keeps a fixed wind frame and accumulates angular displacement
+in double precision. The short-period fields receive camera-relative metre residuals. The landing elevation
+only positions the camera. [The global simulation](../src/shaders/weather-world.wgsl) stores vapour,
+condensate, temperature and coarse elevation on six 384² cube faces at every quality level. Each step backtraces
+in 3D across face boundaries. The model includes solar heating, MOTE aridity and elevation, upslope cooling,
+latitude-dependent jets and four parameterized rotating systems. The synoptic clock runs at 64× real time.
+Wind and local eddies move in metres and seconds. The global field updates at approximately 8 Hz.
+
+[One density function](../src/shaders/weather-globe.wgsl) defines orbital, local, shadow and reference
+samples. The outer pass filters out small features according to the footprint. The near field reintroduces
+them using the same position on the sphere. [A streamed SDF pass](../src/shaders/weather-relief.wgsl)
+samples the current MOTE bricks in 128² caches spanning 24.576 km and 1.024 km. Fog follows this terrain.
+Clouds follow regional relief and transition onto the same terrain as fog in the last 450 m of base height.
+The solver approximates one dominant surface with six bounded Newton steps. Opaque depth still clips
+arches and foreground objects. Tilted or overhanging surfaces can disagree with the cached height.
+
+[Local smoke](../src/shaders/weather-smoke.wgsl) uses a 6 m cube of 48³, 64³ or 96³ cells, a separate
+8 m ground patch, midpoint velocity backtracing, buoyancy, wind, turbulent forcing, density sharpening,
+divergence, six or ten Jacobi iterations and a projection step. Advection and projection run only while
+the emitter is close and active. At 50–85 m its contribution fades. The column scan intersects the
+emitter volume, samples its contents and self-shadow, combines extinction with water, and weights the
+scattering albedo by the smoke fraction. One source is supported. Placing another resets the patch.
+
+## Valley state
+
 The [climate pass](../src/shaders/weather-climate.wgsl) updates a 512² sheet roughly eight times per second.
 The RGBA channels hold vapour, condensate, updraft and surface moisture. The sheet moves with the prevailing
 wind. Semi-Lagrangian advection accounts for residual flow. Local phase change preserves the sum of vapour
 and condensate, while forcing relaxes it towards a humidity target. A valley elevation texture drives
-upslope cooling and a lowland moisture source. The planet currently uses the unforced terrain input.
+upslope cooling and a lowland moisture source. This sheet is allocated only for the valley.
 
 [Density](../src/shaders/weather-density.wgsl) samples a 128³ field of gradient and cellular noise with seven
 mip levels. Humidity, lift, convection and shear modulate condensation height, cloud tops, erosion and
 small boundary wisps. The main pattern repeats at 16.384 km. The pool has a 4.096 km detail period and
 shares the larger humidity field. Optional pale smoke uses an analytic rising cross section anchored to
 a source, with wind-advected eddies. It shares the low layer’s height support and optical properties.
+
+## One optical path
 
 At a point **p**, σₜ is the sum of the active extinction coefficients. For a segment of length Δs the
 remaining fraction is **t = exp(−σₜ Δs)**. With incident source S, the running radiance L and
@@ -60,13 +107,15 @@ transmittance T become **L + T (1 − t) S** and **T t**. Two intervals compose 
    sky tables and camera-to-sample aerial perspective. The local weather and the background both account
    for the air in front of them.
 3. [Near rasterization](../src/shaders/fog-slices.wgsl) draws 48 instanced strips to an 8 × 6 atlas.
-   The vertex shader clips empty rows. Quadratic view depths extend to 1,536 m. Fragments integrate only
-   the occupied portion of a slab, with one to five density samples depending on path length and thickness.
+   The vertex shader clips empty rows. On the planet the first 12 slabs cover 0–6 m with 0.5 m spacing.
+   The remaining 36 open quadratically out to 1,536 m. The valley uses quadratic spacing throughout. Fragments integrate only
+   the occupied portion of a slab, with up to eight density samples on the planet and five in the valley depending on path length and thickness.
    [A column scan](../src/shaders/fog-scan.wgsl) stores a radiance and transmission prefix at each boundary.
 4. [Far integration](../src/shaders/weather-far.wgsl) ray marches at reduced resolution out to 28.672 km.
    It skips empty intervals, limits both world and vertical step sizes, splits at the opaque surface and
    layer crossings, and terminates below 0.2% remaining transmission. [Depth reduction](../src/shaders/weather-depth.wgsl)
-   uses the real valley depth or the planet’s solid hull. [Reconstruction](../src/shaders/fog-view.wgsl)
+   uses the valley depth or the nearer of the planet’s winning splat and solid hull.
+   [Reconstruction](../src/shaders/fog-view.wgsl)
    uses 16 depth knots plus a separate endpoint integral and its depth. It weights four neighbouring
    endpoints by slope agreement and falls back to the regular knots across silhouettes.
 5. Far history follows the extinction-weighted distance, camera step, wind and estimated vertical layer
@@ -75,11 +124,63 @@ transmittance T become **L + T (1 − t) S** and **T t**. Two intervals compose 
    for moving scenes. Frozen and diagnostic views have deterministic sampling. Screen-space reflections
    use the integrated HDR scene, attenuated according to local transmission. The forest uses procedural
    cutouts in both camera and sun passes. Only the valley has this forest and reflective river.
-6. The [orbital LOD](../src/shaders/weather-orbit.wgsl) uses a ray–sphere intersection and seamless Cartesian
-   noise to extend coverage past the local grid. It shares coverage, wind, height and optical controls.
-   It crossfades to an independent macro pattern. Individual local clouds do not persist to orbit.
+6. [Orbital integration](../src/shaders/weather-orbit.wgsl) begins exactly 28.672 km down the ray.
+   Its upper and lower sphere intersections and the actual opaque depth limit the visible path. Each
+   interval clips separately to mist and cloud altitude support. The shader composes premultiplied
+   radiance and transmission from nonoverlapping intervals. It uses MOTE aerial perspective, solar
+   transmittance, a simplified directional scattering model and filtered cloud shadows. Near the join,
+   smaller steps and the local erosion kernel reduce changes in apparent coverage. Beyond the local
+   light cache a short secondary ray estimates missing solar attenuation. The local integrator blends
+   its incident light towards [the same distant source](../src/shaders/weather-horizon.wgsl) between
+   13.5 and 27 km. This closes a circular brightness seam without adding a second copy of the cloud.
 
-## Validation
+## Planet validation
+
+Run `npm run check:planet` with the Vulkan SDK validation layer. The [probes](../native/verify.js)
+read back the same resources used by the live passes. In Balanced, 4,096 fixed cloud probes gave
+identical global densities from orbit and at eye height. Relative L1 error from reconstructing
+the same samples with the tangent frame was 0.47%. Shifting by the old 16,384 m repeat distance
+changed the normalized L1 sum by 1.07. All 12 cube edges were sampled before and after advection.
+The largest normalized difference was 0.00218. The central terrain cache returned 1,332 m against
+1,332.71 m from the landing survey. A separate test lowered the cloud with fog disabled, measured
+extinction within six metres and lifted it again. Frozen smoke retained its mass and transmission
+when the camera left the patch and returned.
+
+In a fixed projected footprint looking down, the cloud-only mean T varied from 0.7655 to 0.7800 over
+11 heights from 28.8 to 40 km. The green-channel HDR radiance divided by the absorbed fraction
+changed at most 0.51% between adjacent samples. Transmission alone missed an earlier lighting seam.
+The table compares local T against 2 m quadrature out to the nearer of the first surface and 28.672 km.
+Each view uses 9,216 samples at 640 × 360, Balanced, with frozen weather, smoke off and display AA off.
+The test fails above 0.02 mean absolute error per view. An additional 240-frame test captures seven
+views on the real Win32 swapchain and checks for frozen output and Vulkan validation errors.
+
+| Pose | Mean absolute error | p95 |
+| --- | ---: | ---: |
+| Above | 0.01605 | 0.06816 |
+| Inside | 0.00524 | 0.01617 |
+| Mist | 0.01641 | 0.07971 |
+| Ground | 0.00789 | 0.04514 |
+
+## Planet GPU cost
+
+Run `npm run bench:planet -- balanced` with the interactive app closed. The wrapper checks the peak
+GPU load over five probes before and after the capture and discards results above 20% or unavailable
+readings. Native Vulkan timestamps measure the command buffer at 1920 × 1080. After 90 warm-up frames
+the app advances along the descent in 240 steps of 0.1 s. This excludes CPU work, the presentation
+queue, display latency and recording. The benchmark serializes query reads. Frame pacing in interactive
+mode can differ. Results from the retired preview should not be used to estimate this build's costs.
+
+The RTX 3080 returned the following whole-frame GPU measurements on the native path.
+
+| Profile | Median | p95 | Peak utilization before / after |
+| --- | ---: | ---: | ---: |
+| Fast | 9.43 ms | 13.27 ms | 3% / 2% |
+| Balanced | 10.52 ms | 14.93 ms | 0% / 0% |
+| Ultra | 12.80 ms | 18.87 ms | 0% / 0% |
+
+Ultra exceeds a 16.67 ms GPU budget at p95. These figures cover one flight on one device.
+
+## Valley validation
 
 `npm run check:fog` passed 32 assertions in Chrome, covering separate layers, overlap, sun and
 sky response, settling and lifting, smoke, the cycle, freezing, view changes and shader errors.
@@ -105,7 +206,7 @@ The reference checks transmission only. The sky, lighting and closure for multip
 a radiometric reference. The tests also report 8-bit display luma differences against Ultra. All three
 profiles share the same basic scattering model.
 
-## GPU cost
+## Valley GPU cost
 
 Run `npm run bench:weather -- balanced 1920`, substituting `fast` or `ultra` and the desired width.
 These measurements used an RTX 3080 at 1920 × 1080. The script refuses to time when the largest of five
@@ -173,23 +274,18 @@ the splat engine streams geometry and maintains multiple shadow charts.
 
 ## Reproducing the films
 
-The valley requires WebGPU. The MOTE planet also requires `atomic-vec2u-min-max` and the other original
-device features. On this Windows system the available Chrome build failed the original `npm run check`
-at device creation. A native Dawn/Vulkan run of the same shaders passed 14 selected record, sphere,
-shadow, sky and GPU error checks. This is partial coverage of the original suite.
-
-The two optional offline captures require FFmpeg with libx264 on PATH. From the project root run
-`npm run film:weather` for the 36-second valley sequence. For a 24-second orbit-to-ground capture
-install the optional Node binding locally with `npm install --prefix scratch/native --no-save --package-lock=false webgpu@0.6.2`
-and run `npm run film:planet`. The latter uses Vulkan and requires the planet features. The capture
-scripts write to the ignored `scratch/showcase/` folder. Both advance weather at 1/30 s per output
-frame and record 1920 × 1080 without audio. They are independent of the benchmark.
+Run `npm run film:planet` after building the native application. The app warms up in orbit,
+renders 720 frames along the descent and 180 with smoke at the landing point. It sends raw BGRA
+swapchain captures to FFmpeg over a local pipe. The optional browser valley test uses
+`npm run film:weather`. Both need FFmpeg with libx264 on PATH and write 1080p video at 30 fps
+without audio to `scratch/showcase/`.
 
 ## Remaining limits
 
-The moisture sheet is a reduced model. It omits full 3D fluid dynamics, precipitation, heat transport and
-combustion. The single white plume has no distinct soot absorption. The deep map bounds horizontal travel
-at low sun angles. The local charts repeat and the orbital pattern can change shape during the handoff.
-Screen-space reflections lose offscreen objects. Foliage consists of oriented cutouts. Fast motion and
-sharp silhouettes can still show residual flicker or blur. Full-scene timing on the planet, long-run motion
-error and cross-engine comparisons at equivalent hardware and quality remain unmeasured.
+The global mass and heat model omits resolved 3D pressure, precipitation and combustion. Small detail
+uses procedural noise. The local smoke solver has finite boundaries and iteration count. It cannot
+follow a plume across the planet. The orbit shader approximates multiple scattering, illumination at
+the horizon and thin features. The deep map bounds horizontal travel at low sun angles. Fast motion
+and silhouettes can still show residual flicker or blur. The valley retains a periodic weather sheet,
+analytic smoke, screen-space reflections and cutout foliage. Long-run motion error, full radiometric
+accuracy and cross-engine comparisons at equal hardware and quality remain unmeasured.

@@ -229,10 +229,13 @@ export class Renderer {
             this.charts.destroy();
             this.charts = new Charts(this.gpu, true);
             await this.charts.load();
-            await this.fog.load(this.uniform, this.air, this.charts.shadows);
+            await this.fog.load(this.uniform, this.air, this.charts.shadows, true);
         }
         this.charts.forget();
-        if (scene.ground) this.charts.attach(scene, this.uniform);
+        if (scene.ground) {
+            this.charts.attach(scene, this.uniform);
+            this.fog.attachGround(scene.ground);
+        }
         this.scene = scene;
         this.drawing?.destroy();
         this.sight?.destroy();
@@ -275,7 +278,7 @@ export class Renderer {
         const { gpu, uniform, drawing, sight, blocks, wide, seen, picture, smoothed, offsets, hullDepth, meterBuffer: meter, heights } = this;
         if (!drawing || !sight || !seen || !picture || !smoothed || !offsets || !hullDepth) throw new Error('set a size before drawing');
         const solid = hullDepth.createView();
-        const { near, far, optical, repeat, shafts, grain } = this.fog.bindings;
+        const { near, far, optical, repeat, shafts, grain, world } = this.fog.bindings;
         const groups: Groups = {
             show: scene.attach?.({ uniform, drawing, blocks, sight }) ?? null,
             cut: bind(gpu, p.cut, uniform, scene.pages, drawing),
@@ -284,7 +287,7 @@ export class Renderer {
             splat: bind(gpu, p.splat, uniform, scene.pages, drawing, scene.place, scene.look, seen, solid, wide),
             wide: bind(gpu, p.wide, uniform, scene.pages, drawing, scene.table, scene.place, scene.look, wide, seen, solid),
             shade: far.map(out => bind(gpu, p.shade, uniform, seen, scene.look, picture.createView(), offsets.createView(), scene.pages,
-                scene.place, solid, meter, drawing, scene.table, sight, ...this.charts.looks, ...this.air.looks, near, out, optical, repeat, shafts, grain)),
+                scene.place, solid, meter, drawing, scene.table, sight, ...this.charts.looks, ...this.air.looks, near, out, optical, repeat, shafts, grain, world)),
             filter: bind(gpu, p.filter, uniform, picture.createView(), offsets.createView(), smoothed.createView()),
         };
         if (scene.ground) {
@@ -440,7 +443,7 @@ export class Renderer {
             wide.end();
             if (!weatherDrawn) {
                 this.fog.light(encoder, named);
-                this.fog.draw(encoder, named, this.hullDepth!);
+                this.fog.draw(encoder, named, this.hullDepth!, this.seen!);
                 weatherDrawn = true;
             }
             one('shade', p.shade, groups.shade[this.fog.index]!, ...tiles);

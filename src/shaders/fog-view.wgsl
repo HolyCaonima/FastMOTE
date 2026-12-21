@@ -24,9 +24,9 @@ fn weather_result(light: vec3f, at: vec2f, z: f32) -> vec4f {
     if (!weather_on()) { return vec4f(light, 1.0); }
     let uv = at / vec2f(F.width, F.height);
     let count = f32(textureDimensions(fog).z);
-    let layer = count * sqrt(saturate(z / JOIN));
+    let layer = fog_index(z, count);
     let v = textureSampleLevel(fog, level_, vec3f(uv, (max(layer, 1.0) - 0.5) / count), 0.0);
-    let near_ = mix(vec4f(0.0, 0.0, 0.0, 1.0), v, min(layer * layer, 1.0));
+    let near_ = mix(vec4f(0.0, 0.0, 0.0, 1.0), v, min(select(layer * layer, layer, F.planet == 1u), 1.0));
     var volume = near_;
     if (z > JOIN && near_.a > 0.001) {
         let far_layer = min(far_index(z), f32(FAR_KNOTS));

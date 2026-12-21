@@ -19,6 +19,7 @@ import { Day, sunHeight } from './world/day.ts';
 import { MOST_FAMILIES, RADIUS, ROOM_SHARE, buildGround, largestRoom, roomOf, type Ground } from './world/ground.ts';
 import { Steady } from './steady.ts';
 import { Walker } from './world/walker.ts';
+import { descent, placeCamera } from './world/flight.ts';
 
 // The engine's code has been read and runs: from here on it says itself what went wrong (index.html).
 document.documentElement.dataset.running = 'true';
@@ -87,9 +88,9 @@ async function ground(gpu: Gpu, renderer: Renderer, camera: Camera): Promise<Sta
     look.sun = day.sun;
     const at_ = (hours: number): void => { day.set(hours); look.sun = day.sun; };
     const { fog } = renderer;
+    Object.assign(fog, { coverage: 0.44, base: 620, thickness: 1180, depth: 168, density: 0.86, wind: 12 });
     const weather = fogControls(fog, day, at_);
-    const east = Math.hypot(PLACE[0], PLACE[2]);
-    fog.direction = [-PLACE[2] / east, 0, PLACE[0] / east];
+    fog.orient(PLACE);
     let dragging = false;
     window.addEventListener('keydown', (event) => { if (event.code === 'KeyL') dragging = true; });
     window.addEventListener('keyup', (event) => { if (event.code === 'KeyL') dragging = false; });
@@ -109,10 +110,13 @@ async function ground(gpu: Gpu, renderer: Renderer, camera: Camera): Promise<Sta
     // the coarse ground below grew fine, and with the screen settled alone, 3 m (the ground underfoot is out of view).
     // A card that never settles takes off after `STAND` seconds on the ground all the same.
     let landing = false;
+    let flight = -1;
+    let floor: number | undefined;
     let stood = 0;
     let still = 0;
     let height = 0;
     const walk = (on: boolean): void => {
+        flight = -1;
         landing = false;
         camera.walking = on;
         camera.speed = on ? 3 : 40;
@@ -131,6 +135,12 @@ async function ground(gpu: Gpu, renderer: Renderer, camera: Camera): Promise<Sta
         walk(false);
         walker.forget();
         camera.look(at(RADIUS * 2.9), [0, 0, 0]);
+    };
+    const fly = () => {
+        if (flight >= 0) { flight = -1; walker.forget(); return; }
+        if (floor === undefined) return;
+        orbit();
+        flight = 0;
     };
     home();
     // Paces the making of ground: see governor.ts. `mote.govern(false)` lets it rest, to see what it does.
@@ -157,6 +167,8 @@ async function ground(gpu: Gpu, renderer: Renderer, camera: Camera): Promise<Sta
             { label: 'Close gaps', key: 'G', state: () => look.closing, act: () => { look.closing = !look.closing; } },
             { label: 'Blend splats', key: 'J', state: () => look.filter, act: () => { look.filter = !look.filter; } },
             { label: 'Walk', key: 'F', state: () => camera.walking, act: () => walk(!camera.walking) },
+            { label: 'Place smoke nearby', key: '2', act: () => fog.ignite(camera.view()) },
+            { label: 'Orbit to ground', key: '3', act: fly, state: () => flight >= 0 },
             { label: 'Go to orbit', key: 'O', act: orbit },
         ],
         levers: {
@@ -179,12 +191,23 @@ async function ground(gpu: Gpu, renderer: Renderer, camera: Camera): Promise<Sta
         settled,
         step: (seconds, gap) => {
             governor.tick(gap * 1000);
-            walker.step(camera, renderer, seconds);
+            if (flight >= 0 && floor !== undefined && !camera.held.size) {
+                flight = Math.min(1, flight + seconds / 24);
+                const pose = descent(flight);
+                placeCamera(camera, at(1), RADIUS + floor, ...pose);
+                renderer.deep = pose[0];
+                renderer.feet = renderer.soon = null;
+                renderer.moving = true;
+                if (flight === 1) { flight = -1; walker.forget(); }
+            } else {
+                flight = -1;
+                walker.step(camera, renderer, seconds);
+            }
             weather.animate(seconds);
             fog.step(seconds);
             if (landing && walker.clearance < 3) {
                 const r = Math.hypot(...camera.eye);
-                fog.datum = r - RADIUS - walker.clearance;
+                floor = r - RADIUS - walker.clearance;
                 still = Math.abs(r - height) < 0.01 ? still + seconds : 0;
                 height = r;
                 stood += seconds;
@@ -328,7 +351,8 @@ async function start(loading: Loading): Promise<void> {
                 panel.row('Drawn inside', `${renderer.width} x ${renderer.height}`);
                 panel.row('Shown at', `${canvas.width} x ${canvas.height}`);
                 stage.rows(panel);
-                const names = ['choose', 'build', 'charts', 'air', 'weather climate', 'weather light', 'weather diffuse', 'weather shafts', 'weather depth', 'weather slices',
+                const names = ['choose', 'build', 'charts', 'air', 'weather globe', 'weather relief', 'weather smoke',
+                    'weather light', 'weather diffuse', 'weather shafts', 'weather depth', 'weather slices',
                     'weather scan', 'weather far', 'cut', 'hull', 'splat', 'wide', 'shade', 'filter', 'upscale', 'present'];
                 names.forEach((name, i) => {
                     const t = renderer.timer.mean.get(name);

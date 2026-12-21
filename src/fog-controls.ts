@@ -1,5 +1,5 @@
 /** WHY: the same weather, presets and units over the valley and the planet.
- * All banks are measured above the landing datum. Z translates the cloud itself. */
+ * Planetary mist follows the ground and cloud bases follow large-scale relief. Z translates the cloud itself. */
 import type { Fog } from './gpu/fog.ts';
 import type { Control, Slide } from './panel.ts';
 import type { Day } from './world/day.ts';
@@ -20,9 +20,7 @@ type Preset = keyof typeof presets;
 type Field = 'density' | 'depth' | 'lift' | 'wind' | 'base' | 'thickness' | 'coverage' | 'cloud' | 'scatter' | 'convection' | 'shafts' | 'bearing' | 'plume';
 const convection: Record<Preset, number> = { ridge: 0.72, banks: 0.43, inverted: 0.22, stratus: 0.05, storm: 0.86, cumulus: 1, sunset: 0.88, passage: 1, landing: 0.56, plume: 0.55 };
 
-export function fogControls(fog: Fog, day: Day, set: (hours: number) => void) {
-    const options = new URLSearchParams(location.search);
-    const valley = options.get('scene') === 'fog';
+export function weatherTrack(fog: Fog, set: (hours: number) => void) {
     let cycle = false, elapsed = 0;
     const snapshot = () => ({
         base: fog.base, thickness: fog.thickness, convection: fog.convection, density: fog.density,
@@ -54,12 +52,24 @@ export function fogControls(fog: Fog, day: Day, set: (hours: number) => void) {
         for (const k of Object.keys(origin) as (keyof typeof origin)[]) fog[k] = a[k] + s * (b[k] - a[k]);
     };
     const apply = (name: Preset) => {
+        if (!Object.hasOwn(presets, name)) return;
         cycle = false;
         const { time, label: _, ...values } = presets[name];
         Object.assign(fog, values, { enabled: true, plume: name === 'plume' ? 1.85 : 0, bearing: 0, lift: 0, scatter: 1, convection: convection[name], shafts: 1, debug: 0, paused: false });
         fog.setBase(values.base);
         set(time);
     };
+    return {
+        apply, animate, begin, active: () => cycle,
+        stop: () => { cycle = false; },
+        toggle: () => { if (cycle) cycle = false; else begin(); },
+    };
+}
+
+export function fogControls(fog: Fog, day: Day, set: (hours: number) => void) {
+    const options = new URLSearchParams(location.search);
+    const valley = options.get('scene') === 'fog';
+    const { apply, animate, begin, stop, active, toggle } = weatherTrack(fog, set);
     const menu = document.createElement('div');
     menu.id = 'weather-tools';
     const select = document.createElement('select');
@@ -97,7 +107,7 @@ export function fogControls(fog: Fog, day: Day, set: (hours: number) => void) {
     const slider = (key: Field, label: string, least: number, most: number, step: number, unit: string): Slide => {
         fields.push(key);
         const initial = Number(options.get(key) ?? fog[key]);
-        const update = (v: number) => { cycle = false; if (key === 'base') fog.setBase(v); else fog[key] = v; };
+        const update = (v: number) => { stop(); if (key === 'base') fog.setBase(v); else fog[key] = v; };
         if (Number.isFinite(initial)) update(Math.min(most, Math.max(least, initial)));
         return {
             label, least, most, step, value: () => fog[key], set: update,
@@ -125,8 +135,8 @@ export function fogControls(fog: Fog, day: Day, set: (hours: number) => void) {
         animate, slides,
         controls: [
             { label: 'Clouds and fog', key: 'Y', quick: valley, state: () => fog.enabled, act: () => { fog.enabled = !fog.enabled; } },
-            { label: 'Lower cloud', key: 'Z', quick: valley, state: () => fog.landed, act: () => { cycle = false; fog.descend(); } },
-            { label: 'Weather cycle', key: 'L', quick: valley, state: () => cycle, act: () => { if (cycle) cycle = false; else begin(); } },
+            { label: 'Lower cloud', key: 'Z', quick: valley, state: () => fog.landed, act: () => { stop(); fog.descend(); } },
+            { label: 'Weather cycle', key: valley ? 'L' : '1', quick: valley, state: active, act: toggle },
             { label: 'Freeze wind and lift', key: 'E', state: () => fog.paused, act: () => { fog.paused = !fog.paused; } },
             { label: 'Temporal reconstruction', key: 'Q', state: () => fog.temporal, act: () => { fog.temporal = !fog.temporal; } },
         ] satisfies Control[],

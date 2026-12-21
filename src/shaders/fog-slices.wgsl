@@ -1,4 +1,4 @@
-//! uses light chart fog-grid weather-space weather-density weather-shadow weather-contact weather-visibility
+//! uses light chart fog-grid weather-space weather-globe weather-local weather-density weather-shadow weather-contact weather-visibility
 // WHY: the hardware clips each near slab to the banks before shading it. A single
 // fragment sees both media so overlapping layers have no drawing order.
 @group(0) @binding(0) var<uniform> F : Frame;
@@ -9,6 +9,7 @@
 @group(0) @binding(5) var nearer : sampler_comparison;
 @group(0) @binding(6) var opacity : texture_3d<f32>;
 @group(0) @binding(7) var climate : texture_2d<f32>;
+@group(0) @binding(8) var world : texture_cube<f32>;
 
 struct Slice {
     @builtin(position) at : vec4f,
@@ -45,6 +46,7 @@ fn corner(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Sli
 // When crossing very thin layers, integrate only the covered portion of a
 // slab. Even a ten metre bank survives a steep crossing of a sixty metre slab.
 fn slab(p: vec3f, delta: vec3f, width: f32, cloud: bool) -> f32 {
+    if (weather_rate(cloud) <= 0.0) { return 0.0; }
     let layer = weather_span(cloud);
     let dy = max(abs(delta.y), 0.0001);
     let clip = clamp((layer.x + vec2f(0.0, layer.y) - p.y) / dy, vec2f(-0.5), vec2f(0.5));
@@ -52,8 +54,9 @@ fn slab(p: vec3f, delta: vec3f, width: f32, cloud: bool) -> f32 {
     let mid = p + delta * ((clip.y + clip.x) * 0.5 * sign(delta.y));
     let cover = clip.y - clip.x;
     let metres = length(delta) * cover;
-    let stride = select(16.0, 25.0, cloud) * clamp(F.weather_step, 0.74, 1.25);
-    let samples = clamp(ceil(max(metres / stride, cover * dy * 7.0 / layer.y)), 1.0, 5.0);
+    let spacing = select(select(16.0, 25.0, cloud), select(11.0, 19.0, cloud), F.planet != 0u);
+    let stride = spacing * clamp(F.weather_step, 0.74, 1.25);
+    let samples = clamp(ceil(max(metres / stride, cover * dy * 7.0 / layer.y)), 1.0, select(5.0,8.0,F.planet != 0u));
     var sum = 0.0;
     for (var j = 0u; j < u32(samples); j++) {
         let offset = (f32(j) + 0.5) / samples - 0.5;

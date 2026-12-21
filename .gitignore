@@ -2,3 +2,5 @@ node_modules/
 dist/
 scratch/
 *.log
+/FastMOTE.exe
+/native/shaders/target/
