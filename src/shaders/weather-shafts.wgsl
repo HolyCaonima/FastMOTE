@@ -31,7 +31,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         let end = SHAFT_LENGTH * s * s;
         let t = (start + end) * 0.5;
         let h = height_after(F.high, mu, t);
-        let m = medium(h);
+        let m = linear_air(height_after(F.high, mu, start), height_after(F.high, mu, end));
         let sun = sun_through(h, (F.weather_sun.y * (SEA + F.high) + nu * t) / (SEA + h));
         let step_ = exp(-m.lost * (end - start));
         var terrain = 1.0;

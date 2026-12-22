@@ -108,7 +108,8 @@ export async function valley(loading: Loading): Promise<void> {
     const sunGroup = bind(gpu, sun, f, mesh, charts);
     const { near, far, optical, repeat, shafts } = fog.bindings;
     const landGroup = bind(gpu, land, f, mesh, charts, depths, nearer, t!, null, w!, linear, a!, l!, null, null, optical, repeat);
-    const skyGroup = bind(gpu, sky, f, null, null, null, null, t!, m!, null, linear);
+    // The shared sky shader also binds the angular layers of the haze volumes.
+    const skyGroup = bind(gpu, sky, f, null, null, null, null, t!, m!, null, linear, a!, l!);
     loading.begin('ground');
     const floor = await makeValley(gpu, mesh);
     fog.setTerrain(floor);

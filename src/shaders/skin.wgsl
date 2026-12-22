@@ -24,6 +24,7 @@ fn stone_tint(t: f32) -> vec3f {
 
 // How much of the ground is bare of stones too small to show: for the brick's level, and for its parent's.
 fn bare_of(place: Place, spot: Spot, level: u32) -> vec2f {
+    if (place.elevation_m < 0.0) { return vec2f(1.0); }
     var bare = vec2f(1.0);
     for (var size = max(BIGGEST, level); size <= SMALLEST; size++) {
         var share = vec2f(stone_share(size, place.rock.x, place.sand, place.snow), stone_share(size, place.rock.y, place.sand, place.snow));
@@ -39,6 +40,10 @@ fn bare_of(place: Place, spot: Spot, level: u32) -> vec2f {
 // For a splat itself `k_` is 0, for its parent's look 1. q in cells of the brick. Classes up to `drawn` are
 // shapes of their own; `on` is the one this splat belongs to.
 fn skin(list: u32, place: Place, k_: u32, bare: f32, q: vec3f, n: vec3f, drawn: u32, on: i32) -> Skin {
+    if (place.elevation_m < 0.0) {
+        let deep = smoothstep(0.0, 1600.0, -place.elevation_m);
+        return Skin(mix(vec3f(0.025, 0.115, 0.148), vec3f(0.009, 0.032, 0.075), deep), 0.25);
+    }
     let grain = place.grain[k_];
     let rock = place.rock[k_];
     // Moss on stones: not among rocks, nor in the snow, the desert or the thin air.

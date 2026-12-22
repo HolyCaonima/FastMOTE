@@ -20,6 +20,8 @@ static VkFormat formatOf(const std::string &s) {
                                                        {"bgra8unorm", VK_FORMAT_B8G8R8A8_UNORM},
                                                        {"rgba8unorm", VK_FORMAT_R8G8B8A8_UNORM},
                                                        {"rgba16float", VK_FORMAT_R16G16B16A16_SFLOAT},
+                                                       {"r16float", VK_FORMAT_R16_SFLOAT},
+                                                       {"rg16float", VK_FORMAT_R16G16_SFLOAT},
                                                        {"rg32float", VK_FORMAT_R32G32_SFLOAT},
                                                        {"rg32uint", VK_FORMAT_R32G32_UINT},
                                                        {"depth16unorm", VK_FORMAT_D16_UNORM},
@@ -69,6 +71,26 @@ static JSValue nativeCall(JSContext *c, JSValueConst, int argc, JSValueConst *ar
             g.submit();
             VK(vkQueueWaitIdle(g.queue));
             g.begin(false);
+        } else if (op == "earth") {
+            // The executable owns the same packaged grids as the page. The
+            // command buffer holds the staging copy until its fence signals.
+            auto data = asset(106);
+            auto dem = g.hold(obj(1)), climate = g.hold(obj(2));
+            if (dem->format != VK_FORMAT_R16_SFLOAT || climate->format != VK_FORMAT_R16G16B16A16_SFLOAT ||
+                dem->width != 3600 || dem->height != 1802 || climate->width != 144 || climate->height != 146 ||
+                data.size() != 3600 * 1802 * 2 + 144 * 146 * 8)
+                throw std::runtime_error("Invalid Earth grids");
+            auto staging = g.buffer(U(data.size()), 4, true);
+            std::memcpy(staging->mapped, data.data(), data.size());
+            g.barrier();
+            VkBufferImageCopy region{};
+            region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            for (auto &image : {dem, climate}) {
+                region.imageExtent = {image->width, image->height, 1};
+                vkCmdCopyBufferToImage(g.cmd, staging->buffer, image->image, VK_IMAGE_LAYOUT_GENERAL, 1, &region);
+                region.bufferOffset = 3600 * 1802 * 2;
+            }
+            g.barrier();
         } else if (op == "copyPixels") {
             auto src = g.hold(obj(1)), dst = g.hold(obj(2));
             if (src->format != VK_FORMAT_R16G16B16A16_SFLOAT || number(5) != number(3) * 8)

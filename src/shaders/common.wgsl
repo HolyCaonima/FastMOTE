@@ -1,6 +1,9 @@
 // WHY: the records and packings every pass shares. The host reads the layout of Frame and Page
 // from this text (src/gpu/layout.ts), so no offset is ever counted by hand.
 
+// SRTM15+ at 6 arc minutes reaches 6276 m. The local SDF has its own bounds.
+const EARTH_CEILING = 6400.0;
+
 struct Frame {
     eye_at  : vec3i,    // where the eye is: whole steps of `unit` metres from the world's middle
     focal   : f32,      // pixels per unit of tangent
@@ -88,6 +91,11 @@ struct Frame {
     plume : f32,
     vent : vec2f,
     deck_motion : vec2f,
+    smoke_g : f32,
+    page_drift : vec3f, // wind displacement when this generation of pages was filled
+    line_centre : vec4f, // eye cross basis vector, then negative dot product
+    line_right : vec4f,
+    line_up : vec4f,
 }
 
 const SMOKE_ORIGIN = vec3f(0.5, 0.16, 0.5);
@@ -194,6 +202,22 @@ fn unpack_place(w: u32) -> vec3f {
     return (vec3f(f32(w & 255u), f32((w >> 8u) & 255u), f32((w >> 16u) & 255u)) + 0.5) / 256.0;
 }
 
+// At orbital scales one place quantum is wider than a whole bank.
+// A terrain page has exactly sixteen cells across. No stones exist
+// on these levels, so the bend byte holds signed normal displacement.
+const COARSE_GROUND = 512.0;
+fn coarse_ground(page: Page) -> bool {
+    return page.spacing>=COARSE_GROUND && page.size==16.0*page.spacing;
+}
+fn resolved_place(page: Page, word: u32, colour: u32, normal: vec3f) -> vec3f {
+    var p = page.size*unpack_place(word);
+    if (coarse_ground(page)) {
+        let q = f32(bitcast<i32>(colour)>>24u)/127.0;
+        p += normal*(page.spacing*0.25*q*abs(q));
+    }
+    return p;
+}
+
 // Normal: octahedral, 12 bits an axis. Above it the roughness, 4 bits, and the parent's, 4 bits.
 fn pack_normal(n: vec3f, rough: f32) -> u32 { return pack_normals(n, rough, rough); }
 fn pack_normals(n: vec3f, rough: f32, elder: f32) -> u32 {
@@ -220,7 +244,8 @@ fn pack_bend(own: f32, elder: f32) -> u32 {
     let q = vec2u(round(sqrt(clamp(vec2f(own, elder), vec2f(0.0), vec2f(1.0))) * 15.0));
     return (q.x << 24u) | (q.y << 28u);
 }
-fn unpack_bend(w: u32, slide: f32) -> f32 {
+fn unpack_bend(w: u32, slide: f32, page: Page) -> f32 {
+    if (coarse_ground(page)) { return 0.0; }
     let b = vec2f(f32((w >> 24u) & 15u), f32(w >> 28u)) / 15.0;
     return mix(b.y * b.y, b.x * b.x, slide);
 }

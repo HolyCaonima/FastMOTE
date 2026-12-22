@@ -3,6 +3,7 @@
  * makes and lets go of bricks. The processor takes no part in the choice: it only starts the passes.
  */
 import { NoGpu, type Gpu } from '../gpu/device.ts';
+import { earthGrid, earthGroup } from '../gpu/earth.ts';
 import { structLayout } from '../gpu/layout.ts';
 import { COMMON, bind, computeProgram, shaderText } from '../gpu/programs.ts';
 import type { Scene } from '../scene/scene.ts';
@@ -66,7 +67,8 @@ export async function buildGround(gpu: Gpu, room: Room = roomOf(Math.min(ROOM_SH
     const splats = chunks * CHUNK;
     const stones = shaderText('stones');
     const size = (file: string, name: string): number => structLayout(file === 'common' ? COMMON : shaderText(file), name).size;
-    let bytes = 0;
+    const earth = await earthGrid(gpu);
+    let bytes = earth.bytes;
     const own = (label: string, length: number, usage = 0): GPUBuffer => {
         bytes += length;
         return device.createBuffer({ label, size: length, usage: GPUBufferUsage.STORAGE | usage });
@@ -135,11 +137,11 @@ export async function buildGround(gpu: Gpu, room: Room = roomOf(Math.min(ROOM_SH
                     entries: [desk.uniform, b.nodes, b.plans, b.control, b.pages, b.table, b.lists, b.skyline, desk.sight]
                         .map((buffer, binding) => ({ binding, resource: { buffer } })),
                 }),
-                gather: bind(gpu, gather, b.lists, b.nodes, b.field, desk.uniform),
-                gatherSplits: bind(gpu, gatherSplits, b.lists, b.nodes, b.field, desk.uniform),
-                splits: bind(gpu, refineSplits, b.lists, b.field),
-                kids: bind(gpu, refine, b.lists, b.field),
-                emit: bind(gpu, emit, b.lists, b.field, b.pages, b.place, b.look, b.table, b.nodes, b.control, desk.uniform),
+                gather: earthGroup(gpu, gather, earth, b.lists, b.nodes, b.field, desk.uniform),
+                gatherSplits: earthGroup(gpu, gatherSplits, earth, b.lists, b.nodes, b.field, desk.uniform),
+                splits: earthGroup(gpu, refineSplits, earth, b.lists, b.field),
+                kids: earthGroup(gpu, refine, earth, b.lists, b.field),
+                emit: earthGroup(gpu, emit, earth, b.lists, b.field, b.pages, b.place, b.look, b.table, b.nodes, b.control, desk.uniform),
             };
             return {
                 program: show,

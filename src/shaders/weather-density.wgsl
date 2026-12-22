@@ -91,10 +91,16 @@ fn water_at(p: vec3f, footprint: f32, cloud: bool, coarse: bool) -> f32 {
     return sigma;
 }
 
+fn valley_water(p: vec3f, footprint: f32) -> f32 {
+    let sigma = bank_at(p, footprint, false, false) + bank_at(p, footprint, true, false);
+    if (F.plume > 0.0) { return sigma + smoke_at(p, footprint); }
+    return sigma;
+}
+
 fn water(p: vec3f, footprint: f32) -> f32 {
     if (F.planet != 0u) {
         let sigma = planet_media(p,footprint);
         return sigma.x + sigma.y;
     }
-    return water_at(p, footprint, false, false) + water_at(p, footprint, true, false);
+    return valley_water(p, footprint);
 }

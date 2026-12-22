@@ -1,4 +1,4 @@
-//! uses field forest stones
+//! uses field earth-axis earth forest stones
 // WHY: lists the stones that touch a brick, before its field and splats are made. Looking them up for every
 // point would cost a hundred times more: a brick has thousands of points and meets a handful of stones.
 //
@@ -167,6 +167,8 @@ fn consider(slot: u32, level: u32, size: u32, c: vec3i, corner: vec3i, times: f3
     if (chance > 0.75 * stone_patch(spot, size) * askew) { return; }
     let sand = arid_at(spot) * (1.0 - 0.8 * relief);
     if (chance > stone_share(size, rock, sand, snow_on(up, altitude(spot))) * stone_patch(spot, size) * askew) { return; }
+
+    if (elevation(spot) <= 0.0) { return; }
 
     // Straight down, or up, to the ground. It must land in its own grid cell, so every stone has one owner.
     let ground = below(c, size);

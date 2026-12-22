@@ -2,15 +2,29 @@
 
 # FastMOTE · Planetary clouds, fog and smoke
 
+The [continuous optical field proposal](docs/optical-field.md) covers the transport model,
+[GPU design](docs/optical-runtime.md) and [reproducible CPU tests](docs/optical-experiments.md).
+The [Vulkan implementation](docs/optical-live.md) integrates shared cloud, fog and smoke
+coefficients along view and light rays. It keeps procedural detail outside the resolved regions.
+The [full optical path](docs/optical-range.md) extends the [local integral](docs/optical-extent.md)
+through the global climate pages. Distant views and shadows share the same spherical
+intervals, including the far side of a grazing cloud bank. At orbital distances the
+[terrain depth correction](docs/optical-range.md#轨道地形与光程终点) keeps coarse
+splats from cutting rings through the clouds.
+
 **Windows x64** · Run `FastMOTE.exe` from the project root. The app opens a Win32 window and draws
 directly into a Vulkan 1.3 swapchain. It needs a graphics driver with 64-bit buffer atomics, dynamic
 rendering, large storage buffers and enough device memory for the planet. The executable embeds its
-scripts, shader binaries and license notices.
+scripts, shader binaries, [Earth data](docs/earth.md) and licence notices. The initial
+terrain comes from GMT's 6 arc minute SRTM15+ relief. NOAA PSL's 1991 to 2020
+NCEP/NCAR climate normals initialise the global weather. Both work offline.
 
 | Action | Input |
 | --- | --- |
 | Orbit to ground in 24 seconds, interrupt flight | 3 |
 | Orbit, high-altitude join, cloud tops, in cloud, low altitude, ground | O, F1, F2, F3, F4, F5 |
+| Cycle 36,000, 384,400 and 1,000,000 km with the planet framed, return to normal orbit | F7, O |
+| Toggle the climate and weather pages from orbit or the medium sections near the ground | F6 |
 | Move, ascend, descend, look and adjust speed | WASD, Space, C, left drag, wheel |
 | Place thin smoke near the landing point | 2 |
 | Cycle weather, lower or lift clouds, freeze simulation | 1, Z, E |
@@ -20,6 +34,20 @@ scripts, shader binaries and license notices.
 The **天气** and **参数** menus select presets and adjust cloud and fog properties, smoke, wind,
 scattering, shafts and time of day. Balanced is the default. Run `FastMOTE.exe --fast` or
 `FastMOTE.exe --ultra` to change quality.
+
+Press **O** and **F6** for the virtual texture views. The north-up upper panel shows
+relief and total water in the pinned climate tiles. The cross marks the camera. The lower one spans 262 km around the point beneath the eye.
+Its grid follows the resident octree pages from cyan at 4 km to orange at 33 km. Press **3**
+to descend. The panels switch to local sections when the local medium becomes active.
+Close the overlay with **F6**.
+
+At **F5**, press **2**, let the smoke rise, then press **E** and **F6**. The two vertical
+sections cut through the eye in the direction of travel when moving forwards. The upper
+section spans 12 km and the lower one 12 m. The white cross marks the eye. Blue shows cloud,
+green shows fog and orange shows smoke. The grid follows actual world cells. The 12 m section samples the compiled optical fields. **F6** closes
+the sections and restores temporal upscaling. The **参数** menu adjusts the smoke phase
+parameter `g` from −0.9 to 0.9, with 0.35 as an artistic starting point. The browser test
+scene exposes `window.mote.fog.smokeG` and `window.mote.fog.section` on the planet.
 
 ## Build the desktop app
 
@@ -37,7 +65,10 @@ QuickJS-NG into the executable. Node and the build tools are unnecessary on the 
 See [weather design and checks](docs/weather.md) for details.
 
 - `npm run check:planet` runs numeric probes and an automated window test under Vulkan validation.
+- `npm run check:planet -- --all` runs the probes in all three profiles and the window test in Balanced.
 - `npm run bench:planet -- balanced` measures a 1080p descent with idle checks and GPU timestamps.
+- `npm run bench:planet -- balanced --smoke` measures a ground view with a running emitter. Add `--passes` to separate simulation, field construction and integration.
+- `npm run bench:planet -- ultra --passes` also prints weather pass costs per frame and per call.
 - `npm run film:planet` sends the Ultra flight to FFmpeg and writes `scratch/showcase/planet-flight.mp4`.
 
 ## Optional legacy browser regression scenes

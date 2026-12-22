@@ -13,6 +13,15 @@ fn sky_seen(d: vec3f, sun: f32) -> vec3f {       // `sun`: how much of the sun's
     return base + sun * vec3f(0.55, 0.42, 0.28) * (pow(glow, 24.0) * 0.18 + pow(glow, 900.0) * 6.0);
 }
 
+// The moment o cross d is linear in the unnormalised pixel direction.
+// A local point and an axial distance describe the same camera ray.
+fn camera_line(at: vec2f, ray: vec3f) -> vec4f {
+    let shift = at-axis_of(F);
+    let m = F.line_centre+(F.line_right*shift.x-F.line_up*shift.y)/F.focal;
+    let inv = inverseSqrt(dot(ray,ray));
+    return vec4f(cross(ray*inv,m.xyz*inv),m.w*inv);
+}
+
 fn ray_of(at: vec2f) -> vec3f {     // length 1 along the view
     let axis = axis_of(F);
     return F.ahead + (F.right * (at.x - axis.x) + F.up * (axis.y - at.y)) / F.focal;

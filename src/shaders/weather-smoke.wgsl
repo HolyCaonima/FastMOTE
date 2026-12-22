@@ -10,6 +10,8 @@
 @group(0) @binding(6) var written : texture_storage_3d<rgba16float, write>;
 @group(0) @binding(7) var pressure : texture_3d<f32>;
 @group(0) @binding(8) var next : texture_storage_3d<rg32float, write>;
+@group(0) @binding(9) var<storage, read_write> occupied : array<atomic<u32>>;
+var<workgroup> smoky : atomic<u32>;
 
 const X = vec3i(1,0,0);
 const Y = vec3i(0,1,0);
@@ -84,9 +86,16 @@ fn relax(@builtin(global_invocation_id) id: vec3u) {
     textureStore(next, c, vec4f((neighbours - d) / 6.0, d, 0.0, 0.0));
 }
 @compute @workgroup_size(4,4,4)
-fn project(@builtin(global_invocation_id) id: vec3u) {
+fn project(@builtin(global_invocation_id) id: vec3u, @builtin(workgroup_id) block: vec3u,
+           @builtin(local_invocation_index) lane: u32) {
     let c = vec3i(id);
     let grad = vec3f(phi(c+X)-phi(c-X), phi(c+Y)-phi(c-Y), phi(c+Z)-phi(c-Z)) * 0.5;
     let a = textureLoad(flow, c, 0);
     textureStore(written, id, vec4f(a.xyz - grad, a.w));
+    // particles() rejects the unwarped trilinear sample at 0.0001.
+    if (a.w > 0.00009) { atomicOr(&smoky,1u); }
+    workgroupBarrier();
+    if (lane == 0u && atomicLoad(&smoky) != 0u) {
+        atomicOr(&occupied[block.x + block.y * (textureDimensions(flow).x / 4u)],1u << block.z);
+    }
 }

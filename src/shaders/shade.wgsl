@@ -1,4 +1,4 @@
-//! uses light chart sun dome air sky sky-view fog-grid weather-space weather-shadow weather-air fog-view weather-globe weather-horizon weather-orbit
+//! uses optical-profile light chart sun dome air sky sky-view fog-grid weather-space weather-shadow weather-air fog-view weather-page-grid weather-dictionary weather-detail weather-pages weather-cube weather-virtual weather-globe weather-horizon optical-segment optical-shell optical-sun weather-orbit
 // WHY: closes gaps, then turns the winning splat of each pixel into light. One look-up a pixel: the
 // material was worked out when the splat was made, so this costs the same whatever the world is made of.
 
@@ -34,7 +34,8 @@ struct Meter { gaps : atomic<u32>, open : atomic<u32> }
 @group(0) @binding(27) var repeat_ : sampler;
 @group(0) @binding(28) var shafts : texture_3d<f32>;
 @group(0) @binding(29) var grain : texture_3d<f32>;
-@group(0) @binding(30) var world : texture_cube<f32>;
+@group(0) @binding(30) var world : texture_3d<f32>;
+@group(0) @binding(31) var<uniform> page_table : array<vec4i,PAGE_SLOTS>;
 
 fn near_at(p: vec2i) -> f32 { return bitcast<f32>(seen[u32(p.y) * u32(F.width) + u32(p.x)].y); }
 
@@ -92,7 +93,7 @@ fn settle(p: vec2i) -> vec2u {
 }
 
 // Light on a place in the open air. `rel` is seen from the eye, metres.
-fn in_the_open(rel: vec3f, colour: vec3f, n: vec3f, rough: f32, view: vec3f, cell: f32) -> vec3f {
+fn in_the_open(pixel: vec2f, rel: vec3f, colour: vec3f, n: vec3f, rough: f32, view: vec3f, cell: f32) -> vec3f {
     let from_middle = rel - F.middle;
     let up = normalize(from_middle);
     let high = max(0.0, length(from_middle) * 0.001 - SEA);
@@ -127,6 +128,11 @@ fn in_the_open(rel: vec3f, colour: vec3f, n: vec3f, rough: f32, view: vec3f, cel
     if (F.high > 40.0) {
         let up_here = normalize(-F.middle);
         let mu = dot(view, up_here);
+        if (radial_air()) {
+            let address = air_address(view,camera_line(pixel,ray_of(pixel)),dot(F.sun,up_here));
+            let prefix = radial_prefix(address,high,address.eye-away);
+            return light*prefix.left+prefix.light;
+        }
         let air = in_air(F.high, mu);
         let r = air_along(F.high, mu, dot(F.sun, up_here), dot(view, F.sun), air.x, max(away, air.x), 12u, NO_GLOW, -1);
         return light * r.left + r.light;
@@ -136,19 +142,9 @@ fn in_the_open(rel: vec3f, colour: vec3f, n: vec3f, rough: f32, view: vec3f, cel
     return through_haze(light, uv, away);
 }
 
-@compute @workgroup_size(8, 8)
-fn main(@builtin(global_invocation_id) id: vec3u) {
-    if (id.x >= u32(F.width) || id.y >= u32(F.height)) { return; }
-    let at = vec2f(id.xy) + 0.5;
-    let view = normalize(ray_of(at));
-    let hit = settle(vec2i(id.xy));
-    if (hit.y == 0u) {
-        var light = vec3f(0.0);
-        if ((F.flags & PLAIN_LIGHT) != 0u) { light = sky(view); } else { light = open_sky(view); }
-        textureStore(picture, id.xy, vec4f(on_planet(light, at, 1e8), 0.0));
-        textureStore(offsets, id.xy, vec4u(0u));
-        return;
-    }
+// Leave a single continuation through the distant medium for both
+// kinds of background. Keep geometry outputs even behind opaque water.
+fn surface_light(id: vec3u, hit: vec2u, at: vec2f, view: vec3f, visible: bool) -> vec3f {
     let words = look[hit.x];
     let index = owners[hit.x / CHUNK];
     let slide = bitcast<f32>(drawing.list[index].y);
@@ -167,22 +163,45 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         colour = vec3f(unit(h), unit(hash(h)), unit(hash(h + 7u))) * 0.8 + 0.1;
     }
     // The splat's true middle, as seen from this pixel's middle, in pixels: 12 bits an axis over +-8.
-    let rel = from_eye(F, pages[index].origin) + pages[index].size * unpack_place(place[hit.x])
+    let rel = from_eye(F, pages[index].origin) + resolved_place(pages[index],place[hit.x],words.y,own)
             + elder_normal(place[elder_from(F) + hit.x], own) * (unpack_slide(place[hit.x]) * pages[index].spacing * (1.0 - slide));
     let rough = unpack_rough(words.x, slide);
     var light = vec3f(0.0);
     if ((F.flags & PLAIN_LIGHT) != 0u) {
         light = lit(colour, n, rough, view, normalize(rel - F.middle));
-    } else {
+    } else if (visible) {
         // The light is that of the splat's own place, where the filter takes it to be. Coarse ground close by has
         // splats tens of pixels wide: those ask per pixel, or a shadow's edge steps in whole splats until the fine comes.
         let wide = pages[index].spacing * F.focal * bitcast<f32>(hit.y) > 2.5;
-        light = in_the_open(select(rel, ray_of(at) / bitcast<f32>(hit.y), wide), colour, n, rough, view, pages[index].spacing * (2.0 - slide));
+        light = in_the_open(at,select(rel, ray_of(at) / bitcast<f32>(hit.y), wide), colour, n, rough, view, pages[index].spacing * (2.0 - slide));
     }
-    textureStore(picture, id.xy, vec4f(on_planet(light, at, 1.0 / bitcast<f32>(hit.y)), min(bitcast<f32>(hit.y) * F.deep, 60000.0)));
     let scale = F.focal / max(dot(rel, F.ahead), F.near);
     let middle = axis_of(F) + vec2f(dot(rel, F.right), -dot(rel, F.up)) * scale;
     let off = vec2u(round(clamp((middle - at) / 16.0 + 0.5, vec2f(0.0), vec2f(1.0)) * 4095.0));
     let size = u32(clamp(pages[index].spacing * scale * 16.0, 0.0, 255.0));
     textureStore(offsets, id.xy, vec4u(off.x | (off.y << 12u) | (size << 24u), pack4x8snorm(vec4f(n, 0.0)), 0u, 0u));
+    return light;
+}
+
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+    if (id.x >= u32(F.width) || id.y >= u32(F.height)) { return; }
+    let at = vec2f(id.xy) + 0.5;
+    let view = normalize(ray_of(at));
+    let hit = settle(vec2i(id.xy));
+    // Resolve the volume first. At the existing opaque cut the far sky
+    // or BRDF is unused. Still publish the surface depth, sight and normal.
+    let end = select(1.0/max(1e-12,bitcast<f32>(hit.y)),length(F.middle)+2.0*PAGE_RADIUS,hit.y==0u);
+    var prefix = vec4f(0.0,0.0,0.0,1.0);
+    if (F.planet!=0u) { prefix = weather_result(vec3f(0.0),at,end); }
+    var light = vec3f(0.0);
+    if (hit.y == 0u) {
+        if (prefix.a>=0.001) {
+            if ((F.flags & PLAIN_LIGHT) != 0u) { light = sky(view); } else { light = open_sky(view,at); }
+        }
+        textureStore(offsets, id.xy, vec4u(0u));
+    } else {
+        light = surface_light(id,hit,at,view,prefix.a>=0.001);
+    }
+    textureStore(picture, id.xy, vec4f(on_planet(light, at, end, bitcast<f32>(hit.y), prefix), min(bitcast<f32>(hit.y) * F.deep, 60000.0)));
 }

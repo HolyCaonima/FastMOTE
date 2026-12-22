@@ -45,6 +45,7 @@ struct Resource {
     bool volume{}, depth{};
     VkSampler sampler{};
     VkPipeline pipe{};
+    std::string timerName;
     VkPipelineLayout layout{};
     VkDescriptorSetLayout setLayout{};
     std::map<U, VkDescriptorType> bindings;
@@ -108,12 +109,24 @@ struct Graphics {
     U validBits{};
     double elapsed{};
     bool measure = false;
-    void enableTimer() {
+    static constexpr U maxQueries = 64;
+    bool breakdown = false;
+    std::vector<std::string> markers;
+    void mark(const Ref &p) {
+        if (!measure || p->timerName.empty())
+            return;
+        if (markers.size() + 2 >= maxQueries)
+            throw std::runtime_error("Too many weather timestamps");
+        markers.push_back(p->timerName);
+        vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, queries, 1 + U(markers.size()));
+    }
+    void enableTimer(bool passes) {
+        breakdown = passes;
         if (!validBits)
             throw std::runtime_error("The Vulkan queue lacks timestamps");
         VkQueryPoolCreateInfo qi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
         qi.queryType = VK_QUERY_TYPE_TIMESTAMP;
-        qi.queryCount = 2;
+        qi.queryCount = maxQueries;
         VK(vkCreateQueryPool(dev, &qi, nullptr, &queries));
     }
     VkSwapchainKHR chain{};
@@ -403,7 +416,8 @@ struct Graphics {
         if (present)
             transition(targets[index].image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         if (measure) {
-            vkCmdResetQueryPool(cmd, queries, 0, 2);
+            markers.clear();
+            vkCmdResetQueryPool(cmd, queries, 0, breakdown ? maxQueries : 2);
             vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, queries, 0);
         }
         return true;

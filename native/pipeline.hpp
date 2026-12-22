@@ -27,6 +27,8 @@ inline Ref Graphics::pipeline(std::string a, std::string b, VkFormat color, VkFo
     if (poll)
         poll();
     Ref r = std::make_shared<Resource>(dev);
+    if (breakdown && (a.starts_with("wide.") || a.starts_with("weather-") || a.starts_with("fog-") || a == "shade.main"))
+        r->timerName = a.substr(0, a.find('.'));
     bool render = color || depth;
     VkPipelineShaderStageCreateInfo stages[2]{};
     U count = 0;
@@ -155,6 +157,7 @@ inline void Graphics::dispatch(Ref p, Ref g, U x, U y, U z, Ref indirect) {
         vkCmdDispatchIndirect(cmd, hold(indirect)->buffer, x);
     else
         vkCmdDispatch(cmd, x, y, z);
+    mark(p);
 }
 inline void Graphics::draw(Ref p, Ref g, Ref color, Ref depth, bool readonly, U n, U instances, U first, U base,
                            Ref indirect) {
@@ -186,4 +189,5 @@ inline void Graphics::draw(Ref p, Ref g, Ref color, Ref depth, bool readonly, U 
     else
         vkCmdDraw(cmd, n, instances, first, base);
     vkCmdEndRendering(cmd);
+    mark(p);
 }

@@ -1,4 +1,4 @@
-//! uses field
+//! uses field earth-axis earth weather-cube
 // Persistent, planet-fixed state on the six faces of a single cube. The
 // backtrace is in 3-space. A wind crossing a face samples its neighbour.
 @group(0) @binding(0) var<uniform> F : Frame;
@@ -7,16 +7,8 @@
 @group(0) @binding(3) var old : texture_cube<f32>;
 @group(0) @binding(4) var cells : texture_storage_2d_array<rgba16float, write>;
 
-fn sphere(p: vec2f, face: u32) -> vec3f {
-    switch face {
-        case 0u: { return vec3f(1.0, -p.y, -p.x); }
-        case 1u: { return vec3f(-1.0, -p.y, p.x); }
-        case 2u: { return vec3f(p.x, 1.0, p.y); }
-        case 3u: { return vec3f(p.x, -1.0, -p.y); }
-        case 4u: { return vec3f(p.x, -p.y, 1.0); }
-        default: { return vec3f(-p.x, -p.y, -1.0); }
-    }
-}
+@group(0) @binding(5) var normals : texture_2d<f32>;
+
 // Parametric low pressure systems seed curved bands of moisture. The
 // tangential velocity turns parcels, with a smaller inward component.
 fn circulation(n: vec3f, centre: vec3f, radius: f32, noise: f32) -> vec4f {
@@ -35,15 +27,49 @@ fn circulation(n: vec3f, centre: vec3f, radius: f32, noise: f32) -> vec4f {
     return vec4f(flow, moisture);
 }
 
+struct Normal { climate: vec4f, wind: vec3f }
+
+fn sample_normal(n: vec3f, ll: vec2f) -> Normal {
+    // NCEP is node registered from Greenwich, with both poles included.
+    let at = vec2f(fract(ll.x + 0.5) + 0.5/144.0, (ll.y*72.0 + 0.5)/146.0);
+    let climate = textureSampleLevel(normals, earth_filter, at, 0.0);
+    let flow = textureSampleLevel(normals, earth_filter, at + vec2f(0.0, 0.5), 0.0).xyz;
+    return Normal(climate, flow - n*dot(n, flow));
+}
+
+// Offscreen survey of the source grids before the cube resamples them.
+@group(0) @binding(6) var<storage, read> sites : array<vec4f>;
+@group(0) @binding(7) var<storage, read_write> measurements : array<vec4f>;
+
+@compute @workgroup_size(1)
+fn survey(@builtin(global_invocation_id) id: vec3u) {
+    let n = normalize(sites[id.x].xyz);
+    let ll = earth_uv(n);
+    let normal = sample_normal(n, ll);
+    measurements[2u*id.x] = vec4f(elevation_at(ll), normal.climate.xyz);
+    measurements[2u*id.x+1u] = vec4f(normal.wind, normal.climate.w);
+}
+
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
     let uv = (vec2f(id.xy) + 0.5) / vec2f(textureDimensions(cells));
     let n = normalize(sphere(uv * 2.0 - 1.0, id.z));
-    let dist = vec3f(n * (RADIUS / STEP));
-    let spot = Spot(vec3i(dist), vec3f(0.0));
-    let mountain = relief_at(spot);
-    let arid = arid_at(spot);
-    let elevation = lift(mountain);
+    let ll = earth_uv(n);
+    let height_m = max(0.0, elevation_at(ll));
+    let normal = sample_normal(n, ll);
+    let climate = normal.climate;
+    let prevailing = normal.wind;
+    // Convert the annual means to the solver's dimensionless heat and
+    // total water. Near-surface temperature already accounts for altitude.
+    let mean_heat = saturate((climate.x + 35.0)/70.0);
+    let cover = saturate(climate.w/100.0);
+    let water = 0.05 + 0.33*saturate(climate.y/100.0) + 0.12*saturate(climate.z/55.0) + 0.32*cover;
+    let condensate = 0.4*cover*water;
+    // Seeding requires no history or procedural inputs.
+    if (F.climate_step < 0.0) {
+        textureStore(cells, id.xy, i32(id.z), vec4f(water-condensate, condensate, mean_heat, height_m));
+        return;
+    }
     // Broad sheared weather fronts. Rotate the tangent displacement around
     // each circulation centre without a latitude seam or a polar singularity.
     let warp = textureSampleLevel(grain, linear_, n * 0.56, 0.0);
@@ -61,22 +87,20 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
             + circulation(n, normalize(vec3f(0.74,0.43,-0.58)), 0.28, a.r-0.5)
             + circulation(n, normalize(vec3f(-0.81,-0.32,0.52)), 0.45, b.a-0.5)
             + circulation(n, normalize(vec3f(0.54,-0.61,0.76)), 0.36, a.a-0.5);
-    let wind = cross(F.spin, n) + jet + cross(n, a.gba - 0.5) * 17.0 + low.xyz;
+    let wind = prevailing + cross(F.spin, n) + jet + cross(n, a.gba - 0.5) * 17.0 + low.xyz;
     // Accelerate synoptic time only. The resolved detail moves in real metres.
     let dt = max(F.climate_step, 0.0);
     let from_ = normalize(n - wind * (dt * 64.0 / RADIUS));
     let previous = textureSampleLevel(old, linear_, from_, 0.0);
     let sun = max(0.0, dot(n, F.sun));
-    let heat = 0.76 - 0.54 * n.y * n.y + 0.21 * sun - 0.000055 * elevation;
-    let start = F.climate_step < 0.0;
-    let temperature = select(mix(previous.b, heat, 1.0 - exp(-0.055 * dt)), heat, start);
-    let upslope = select(clamp((elevation - previous.a) / 950.0, -1.0, 1.0), 0.0, start);
-    let supply = clamp(0.51 + (a.r - 0.5) * 0.69 + (b.r - 0.5) * 0.32
-                         - arid * 0.12 + 0.085 * mountain + low.w, 0.10, 0.98);
-    let total = select(mix(previous.r + previous.g, supply, 1.0 - exp(-dt * 0.023)), supply, start);
-    let capacity = 0.235 + 0.32 * temperature - 0.085 * mountain - 0.15 * upslope;
+    let heat = saturate(mean_heat + 0.21 * (sun - 0.25));
+    let temperature = mix(previous.b, heat, 1.0 - exp(-0.055 * dt));
+    let upslope = clamp((height_m - previous.a) / 950.0, -1.0, 1.0);
+    let supply = clamp(water + (a.r - 0.5)*0.36 + (b.r - 0.5)*0.17 + 0.5*low.w, 0.10, 0.98);
+    let total = mix(previous.r + previous.g, supply, 1.0 - exp(-dt * 0.023));
+    let capacity = water - condensate + 0.32 * (temperature - mean_heat) - 0.15 * upslope;
     let target_ = max(total - capacity, 0.0);
     let rate = select(0.08, 0.19, target_ > previous.g);
-    let liquid = min(total, select(mix(previous.g, target_, 1.0 - exp(-rate * dt)), target_, start));
-    textureStore(cells, id.xy, i32(id.z), vec4f(total - liquid, liquid, temperature, elevation));
+    let liquid = min(total, mix(previous.g, target_, 1.0 - exp(-rate * dt)));
+    textureStore(cells, id.xy, i32(id.z), vec4f(total - liquid, liquid, temperature, height_m));
 }

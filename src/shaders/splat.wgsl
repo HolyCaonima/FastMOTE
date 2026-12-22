@@ -25,10 +25,10 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) i:
     let draw = drawing.list[index];
     let id = (entry.y & 0xffffffu) * CHUNK + i;
     let word = place[id];
-    var rel = from_eye(F, pages[index].origin) + pages[index].size * unpack_place(word);
+    var normal = unpack_normal(look[id].x);
+    var rel = from_eye(F, pages[index].origin) + resolved_place(pages[index],word,look[id].y,normal);
     // On its way from its parent's surface to its own.
     let slide = bitcast<f32>(draw.y);
-    var normal = unpack_normal(look[id].x);
     if (slide < 1.0) {
         // It turns as it goes. Discs that already lean like the new stone stand on the ground like little walls.
         let way = elder_normal(place[elder_from(F) + id], normal);
@@ -70,7 +70,7 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) i:
     // outline and the true depth at that pixel. There is no second, rounder shape for small splats:
     // one stood further out at the edge of a marble, and the marble shrank where the two met.
     // One that faces away is not seen, unless it is bent and lies just over the edge: then its near side is.
-    let bend = unpack_bend(look[id].y, slide) / pages[index].spacing;
+    let bend = unpack_bend(look[id].y, slide, pages[index]) / pages[index].spacing;
     if (dot(normal, rel) >= min(bend * footprint, 1.0) * length(rel)) { return; }
     for (var y = lo.y; y <= hi.y; y++) {
         for (var x = lo.x; x <= hi.x; x++) {

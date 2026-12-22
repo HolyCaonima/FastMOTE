@@ -1,4 +1,4 @@
-//! uses light chart fog-grid weather-space weather-globe weather-local weather-density weather-shadow weather-contact weather-visibility
+//! uses optical-profile light chart fog-grid weather-space weather-page-grid weather-dictionary weather-detail weather-pages weather-cube weather-virtual weather-globe optical-shell optical-sun weather-local weather-tree weather-find optical-polynomial optical-water optical-leaf weather-density weather-shadow weather-contact weather-visibility optical-contact
 // WHY: the hardware clips each near slab to the banks before shading it. A single
 // fragment sees both media so overlapping layers have no drawing order.
 @group(0) @binding(0) var<uniform> F : Frame;
@@ -9,7 +9,12 @@
 @group(0) @binding(5) var nearer : sampler_comparison;
 @group(0) @binding(6) var opacity : texture_3d<f32>;
 @group(0) @binding(7) var climate : texture_2d<f32>;
-@group(0) @binding(8) var world : texture_cube<f32>;
+@group(0) @binding(8) var world : texture_3d<f32>;
+@group(0) @binding(11) var<uniform> page_table : array<vec4i,PAGE_SLOTS>;
+@group(0) @binding(9) var<storage, read> weather_nodes : array<MediumNode>;
+@group(0) @binding(10) var medium_atlas : texture_3d<f32>;
+
+@group(0) @binding(12) var<storage,read> envelopes : array<OpticalBounds>;
 
 struct Slice {
     @builtin(position) at : vec4f,
@@ -54,13 +59,14 @@ fn slab(p: vec3f, delta: vec3f, width: f32, cloud: bool) -> f32 {
     let mid = p + delta * ((clip.y + clip.x) * 0.5 * sign(delta.y));
     let cover = clip.y - clip.x;
     let metres = length(delta) * cover;
-    let spacing = select(select(16.0, 25.0, cloud), select(11.0, 19.0, cloud), F.planet != 0u);
+    let spacing = select(16.0,25.0,cloud);
     let stride = spacing * clamp(F.weather_step, 0.74, 1.25);
-    let samples = clamp(ceil(max(metres / stride, cover * dy * 7.0 / layer.y)), 1.0, select(5.0,8.0,F.planet != 0u));
+    let samples = clamp(ceil(max(metres / stride, cover * dy * 7.0 / layer.y)), 1.0, 5.0);
     var sum = 0.0;
     for (var j = 0u; j < u32(samples); j++) {
         let offset = (f32(j) + 0.5) / samples - 0.5;
-        sum += water_at(mid + delta * (offset * cover), width * cover / samples, cloud, false);
+        let point = mid + delta * (offset * cover);
+        sum += water_at(point, width * cover / samples, cloud, false);
     }
     return cover * sum / samples;
 }
@@ -74,7 +80,13 @@ fn deposit(s: Slice) -> @location(0) vec4f {
     let p = weather_point(rel);
     let delta = weather_vector(diff);
     let width = length(diff) * 0.32;
-    let sigma = slab(p, delta, width, false) + slab(p, delta, width, true);
+    var sigma = 0.0;
+    if (F.planet!=0u) {
+        let chord = camera_water(rel,diff,delta.y);
+        sigma = chord.x+chord.y;
+    } else {
+        sigma = slab(p,delta,width,false)+slab(p,delta,width,true);
+    }
     if (sigma <= 1e-7) { return vec4f(0.0); }
-    return vec4f(sigma, lit_fraction(rel, diff), contact_tau(p, length(rel)), water_tau(p, true));
+    return vec4f(sigma, lit_fraction(rel, diff), contact_tau(p, length(rel), sigma), water_tau(p, true));
 }

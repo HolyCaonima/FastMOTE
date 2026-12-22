@@ -40,6 +40,8 @@ foreach ($stage in (Get-ChildItem scratch/spv/*.spv)) {
 Copy-Item -LiteralPath scratch/sdk/quickjs-0.11.0/LICENSE -Destination scratch/spv/LICENSE-QuickJS.txt
 Copy-Item -LiteralPath src/gpu/LICENSE-pmndrs-upscaler.txt -Destination scratch/spv/LICENSE-pmndrs-upscaler.txt
 Copy-Item -LiteralPath LICENSE -Destination scratch/spv/LICENSE-FastMOTE.txt
+Copy-Item -LiteralPath public/earth-v1.bin -Destination scratch/spv/earth-v1.bin
+Copy-Item -LiteralPath public/earth-data.txt -Destination scratch/spv/earth-data.txt
 node native/bundle.mjs
 Assert-LastBuildStep 'Render graph'
 cmake -S native -B scratch/build -G 'Visual Studio 17 2022' -A x64

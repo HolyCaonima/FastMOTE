@@ -3,3 +3,5 @@
 103 RCDATA "LICENSE-QuickJS.txt"
 104 RCDATA "LICENSE-pmndrs-upscaler.txt"
 105 RCDATA "LICENSE-FastMOTE.txt"
+106 RCDATA "earth-v1.bin"
+107 RCDATA "earth-data.txt"

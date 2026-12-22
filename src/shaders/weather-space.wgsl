@@ -13,6 +13,9 @@ fn weather_point(rel: vec3f) -> vec3f {
     let p = weather_vector(rel);
     return F.fog_origin + p + vec3f(0.0, dot(p.xz, p.xz) / 12742000.0, 0.0);
 }
+fn along_beam(beam: vec3f, t: f32) -> vec3f {
+    return F.fog_origin + beam * t + vec3f(0.0, dot(beam.xz, beam.xz) * t * t / 12742000.0, 0.0);
+}
 fn weather_on() -> bool {
     return F.fog_density + F.cloud_density + F.plume > 0.0 &&
            (F.planet == 0u || F.fog_origin.y < F.land_limit + WEATHER_RANGE);
@@ -26,7 +29,7 @@ fn weather_span(cloud: bool) -> vec2f {
     // Conservative altitude bounds. The actual base follows the mountain.
     let low = F.fog_top - F.fog_depth - 2100.0;
     let follow = 1.0 - smoothstep(0.0, 450.0, F.cloud_base);
-    let layer = vec2f(F.cloud_base - 2000.0*follow, F.cloud_depth + 2300.0 + 10200.0*follow);
+    let layer = vec2f(F.cloud_base - 2000.0*follow, F.cloud_depth + mix(EARTH_CEILING, 12500.0, follow));
     return select(vec2f(low, F.land_limit - low), layer, cloud);
 }
 fn light_origin() -> vec2f {
@@ -44,14 +47,49 @@ fn light_weight(uv: vec2f) -> f32 {
 fn column_span(cloud: bool, land: f32) -> vec2f {
     if (F.planet == 0u) { return nominal_span(cloud); }
     let follow = select(1.0, 1.0 - smoothstep(0.0, 450.0, F.cloud_base), cloud);
-    return nominal_span(cloud) + vec2f(land * follow, 2300.0 * (1.0 - follow));
+    return nominal_span(cloud) + vec2f(land * follow, EARTH_CEILING * (1.0 - follow));
 }
-// A final metadata plane stores the ground elevation of each column.
-fn light_span(map: texture_3d<f32>, p: vec3f, cloud: bool, linear_: sampler) -> vec2f {
-    if (F.planet == 0u || (cloud && F.cloud_base >= 450.0)) { return weather_span(cloud); }
-    let size = f32(textureDimensions(map).z);
-    let land = textureSampleLevel(map, linear_, vec3f(light_uv(p.xz), 1.0 - 0.5 / size), 0.0).r;
-    return column_span(cloud, land);
+// The deep map partitions height by a mixture of uniform measure over
+// its entire support and uniform measure inside the local cloud deck.
+// No tail is discarded. Parameters are base, span, relative deck origin
+// and the fraction of knots allocated to the deck alone.
+fn light_domain(cloud: bool, land: f32, datum: f32) -> vec4f {
+    let range_ = column_span(cloud,land);
+    let elevated = cloud && F.planet!=0u;
+    let follow = select(0.0,smoothstep(0.0,450.0,F.cloud_base),elevated);
+    return vec4f(range_,follow*datum/range_.y,0.65*follow);
+}
+
+fn light_index(y: f32, domain: vec4f) -> f32 {
+    let u = saturate((y-domain.z)*domain.y/F.cloud_depth);
+    return mix(y,u,domain.w);
+}
+
+// Inverse CDF. The only moving boundaries are the two deck faces.
+fn light_height(t: f32, domain: vec4f) -> f32 {
+    let uniform_ = 1.0-domain.w;
+    let length_ = uniform_*F.cloud_depth/domain.y+domain.w;
+    let u = saturate((t-uniform_*domain.z)/length_);
+    return (t-domain.w*u)/uniform_;
+}
+
+fn light_pivot(domain: vec4f) -> f32 {
+    let focus = domain.z*domain.y+0.5*F.cloud_depth;
+    return domain.x+mix(0.5*domain.y,focus,domain.w/0.65);
+}
+
+// Every column shares one datum so that the sheared rays stay parallel.
+// Keep it in the same metadata plane as the ground under each column.
+fn light_span(map: texture_3d<f32>, p: vec3f, cloud: bool, linear_: sampler) -> vec4f {
+    if (F.planet==0u) { return vec4f(nominal_span(cloud),0.0,0.0); }
+    let depth = textureDimensions(map).z;
+    if (cloud && F.cloud_base>=450.0) {
+        let datum = textureLoad(map,vec3u(0u,0u,depth-1u),0).g;
+        return light_domain(true,0.0,datum);
+    }
+    let size = f32(depth);
+    let data = textureSampleLevel(map,linear_,vec3f(light_uv(p.xz),1.0-0.5/size),0.0);
+    return light_domain(cloud,data.r,data.g);
 }
 fn sun_slope() -> vec2f {
     // Keep the shadow finite as the sun crosses the horizon.

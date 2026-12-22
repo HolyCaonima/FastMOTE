@@ -5,7 +5,7 @@ import {Renderer} from '../src/gpu/frame.ts';
 import {Camera} from '../src/camera.ts';
 import {Day} from '../src/world/day.ts';
 import {Walker} from '../src/world/walker.ts';
-import {descent, placeCamera} from '../src/world/flight.ts';
+import {ABOVE_CLOUD, CLOUD_VIEW, descent, placeCamera} from '../src/world/flight.ts';
 import {weatherTrack} from '../src/fog-controls.ts';
 
 async function start() {
@@ -21,7 +21,7 @@ async function start() {
     const up = place.map(x=>x/Math.hypot(...place));
     // MOTE's standard landing site, surveyed using feet.wgsl. On arrival
     // the live walker takes over from the camera route.
-    const ground = 1332.71414423;
+    const ground = 1742.70;
     const day = new Day(place,16.27);
     fog.orient(place);
     const track = weatherTrack(fog,h=>day.set(h));
@@ -33,7 +33,10 @@ async function start() {
     camera.guide = (_,wish) => walker.guide(camera,wish);
     camera.halt = () => walker.halt(camera);
     let flight = -1;
-    const views = { orbit:[11600000,-Math.PI/2], deck:[3250,-0.42], cloud:[1900,-0.02,0.16,1],
+    const normalFov=camera.fov;
+    const distant=[36000000,384400000,1000000000];
+    let range=-1;
+    const views = { orbit:[11600000,-Math.PI/2], deck:[ABOVE_CLOUD,-0.42], cloud:[CLOUD_VIEW,-0.02,0.16,1],
                     mist:[145,-0.035], ground:[1.7,-0.08], join:descent(.288) };
     function pose(h,pitch,turn=.16,offset=0) {
         placeCamera(camera,up,RADIUS+ground,h,pitch,turn,offset);
@@ -41,7 +44,12 @@ async function start() {
     }
     function jump(name) {
         flight = name === 'flight' ? 0 : -1;
-        pose(...(flight>=0?descent(0):views[name]));
+        range=name==='distant'?(range+1)%distant.length:-1;
+        const h=distant[range];
+        camera.fov=range<0?normalFov:0.92*14371000/(h+RADIUS);
+        pose(...(range>=0?[h,-Math.PI/2]:flight>=0?descent(0):views[name]));
+        // Match the north-up Earth map when viewing the whole globe.
+        if (name === 'orbit' || range>=0) camera.heading = [...fog.north];
         walker.forget();
         feet = new WeakSet();
         camera.speed = name === 'ground' ? 3 : 40;
@@ -51,8 +59,9 @@ async function start() {
     }
     function reset(){
         track.stop();
+        fog.section=false;
         Object.assign(fog,{enabled:true,plume:0,density:.86,cloud:1,convection:.72,shafts:1,coverage:.44,
-            depth:168,thickness:1180,wind:12,bearing:0,scatter:1,paused:false,temporal:true,lift:0});
+            depth:168,thickness:1180,wind:12,bearing:0,scatter:1,paused:false,temporal:true,lift:0,smokeG:.35});
         fog.setBase(620);
         fog.resetMotion();
         day.set(16.27);
@@ -68,7 +77,7 @@ async function start() {
     const ranges = {
         coverage:[0,1,.05], base:[-600,3200,100], thickness:[100,3200,100], density:[0,3,.1], depth:[10,550,10],
         cloud:[0,3,.1], plume:[0,3,.1], wind:[-40,40,2], bearing:[-180,180,15], scatter:[0,1.5,.1],
-        shafts:[0,1,.1], convection:[0,1,.1], time:[0,24,.25],
+        shafts:[0,1,.1], convection:[0,1,.1], time:[0,24,.25], smokeG:[-.9,.9,.05],
     };
     const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
     globalThis.frame = (slot,w,h,dt,action,held,dx,dy,wheel) => {
@@ -77,7 +86,7 @@ async function start() {
         camera.held.clear();
         controls.forEach((k,i)=>{if(held & (1<<i)) camera.held.add(k);});
         if(action==='flight' && flight>=0) { flight=-1; walker.forget(); }
-        else if(action==='flight' || Object.hasOwn(views,action)) jump(action);
+        else if(action==='flight' || action==='distant' || Object.hasOwn(views,action)) jump(action);
         if(action.startsWith('preset-')) track.apply(action.slice(7));
         if(action==='reset') reset();
         if(action==='cycle') track.toggle();
@@ -85,6 +94,7 @@ async function start() {
         if(action==='lower') { track.stop(); fog.enabled=true; fog.descend(); }
         if(action==='weather') fog.enabled=!fog.enabled;
         if(action==='history') fog.temporal=!fog.temporal;
+        if(action==='section') fog.section=!fog.section;
         if(action==='smoke' || action==='preset-plume') {
             if(flight>=0 || Math.hypot(...camera.eye)-RADIUS-ground>8) jump('ground');
             fog.ignite(camera.view());
@@ -121,7 +131,7 @@ async function start() {
         const altitude=Math.hypot(...camera.eye)-RADIUS;
         const height=altitude>10000 ? (altitude/1000).toFixed(1)+' km' : altitude.toFixed(1)+' m';
         return height+(flight>=0?'   |   '+Math.round(flight*100)+'%':'')+(fog.paused?'   |   PAUSED':'')+
-            (fog.enabled?'':'   |   CLEAR')+(track.active()?'   |   CYCLE':'')+';'+
+            (fog.section && fog.enabled?'   |   F6   '+(fog.localWeather?'12 km / 12 m':'VT  globe / 262 km'):'')+(fog.enabled?'':'   |   CLEAR')+(track.active()?'   |   CYCLE':'')+';'+
             Object.keys(ranges).map(k=>(k==='time'?day.hours:fog[k]).toFixed(2)).join(';');
     };
     globalThis.started='ok';

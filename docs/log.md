@@ -3,6 +3,398 @@
 What was measured and decided, newest first. The card is an RTX 3080, the browser Chrome 159, the picture 2560 x 1440,
 unless a line says otherwise.
 
+## 2026-12-22 · Keep the opaque endpoint below orbital clouds
+
+The ellipse in the Pacific followed a terrain brick face. At the coarsest
+spacing a position quantum is 4096 m. Store a signed normal correction in
+the unused bend byte on terrain levels with spacing of at least 512 m.
+Bounds, parent motion, wide and ordinary splats, light charts and shading
+now agree on the corrected place. No new live allocation.
+
+The [optical measurements](optical-range.md) include the three F7 views.
+The old pictures failed both new checks. The strongest ring contrast fell
+from 16.43 to 0.95 or less in all three, with no isolated dark spots left by
+the detector. At one million kilometres, 899 reference rays met water, up
+from 713. Mean transmission error rose from 0.000275 to 0.000313 with the
+changed endpoints. The reference shares the drawn depth.
+
+Bound the whole fitted chord against both banks before sampling. Lit
+receivers use the outward solar root and the same integral as finite rays.
+All 66,560 CPU height samples stayed inside the GPU bounds. The largest
+solar root error was 0.0375 m. Longer sampling steps failed the cloud top
+and 600 km transmission tests in separate trials. Both changes were removed.
+
+On the RTX 3080, Balanced at 1920 × 1080, the median of three guarded
+240-frame descent medians changed from 11.7553 to 11.5608 ms. P95 changed
+from 16.2344 to 16.1338 ms. The runs overlap. All six idle readings before
+and after were zero. The native build compiled 84 stages. Three profiles
+passed Vulkan validation and the window produced 14 distinct captures.
+The valley passed 32 checks. Weather quality, the web build and both CPU
+optics suites passed. The original Chrome terrain suite stopped on device
+creation because this browser lacks atomic-vec2u-min-max.
+
+By hand, press E, then F7 three times, pausing each time. Look below the
+equator near the terminator for a dark dotted ellipse or holes in the cloud
+cover. Press O and 3, then F1 and F3. Look for a disappearing bank or a
+shadow that jumps on crossing the local chart.
+
+## 2026-12-22 · Optical paths through the whole planetary shell
+
+The [range and measurements](optical-range.md) cover all fifteen resident levels and
+the continuation through the pinned climate pages. Both sides of a grazing bank
+survive a clear gap. Solid ground and finite receivers still cut the path. The
+view, projected light and visibility queries share optical intervals. Distant
+views carry the impact vector into the air prefix and convert inverse depth in
+that local frame. The tree adds 256 KiB. The height bounds fit the old atlas.
+
+All three Vulkan profiles passed with no validation errors. Checked 8192 tree
+chords, 55,296 angular bounds, 1792 finite paths and nine views from 38 km to
+one million km. At that last height the Balanced screen transmission error
+averaged 0.000275 over 941 rays. Stopping the 800 km grazing reference in its
+gap changed transmission by 0.22668 on average. Raw distant float positions
+still drift by up to 0.00634 on the radial test. The fixed impact input held.
+The screen oracle shares the geometric endpoints. It cannot validate terrain
+precision or full radiance. The local plume and multiple scattering cache remain.
+
+RTX 3080, Balanced, 1920 by 1080, 240 descent frames, idle checks 0 / 0.
+Median rose from 10.9134 to 11.7203 ms, p95 from 15.7970 to 16.2598 ms.
+The largest extra cost was shading, followed by the middle distance pass.
+Dividing work across a whole arc brought the median down from 12.2436 ms.
+The 14 window captures include the three new views and the return to orbit.
+The circular band at lower right in frame 59 is also visible in a fresh
+capture from the saved Earth build. Its cause remains unverified.
+All 32 fog checks, weather quality runs, CPU segment and directional checks,
+TypeScript and the page build passed. Vite still warns about chunk size.
+
+Press E to freeze weather, then F7 three times. Watch the limb and terminator
+for missing cloud, flashes and rings. Press O then 3 to descend, F1 for the
+join and F3 for the cloud interior. At F5 unfreeze, press 2, then F6 to see
+the three media in section.
+
+## 2026-12-22 · Earth relief and climate at startup
+
+The [Earth seed](earth.md) packages GMT's SRTM15+ v2.7 six arc minute relief and six NOAA PSL
+NCEP/NCAR 1991 to 2020 annual normals. Seven pinned originals rebuild to the same 13,142,592
+bytes with `python scripts/prepare-earth.py --check`. Flipping one byte of a scratch copy of the
+DEM caused the source check to reject it. The native executable embeds the grids and credits.
+Terrain and weather share one upload. The browser uses the same payload.
+
+Inject the positive heights once at the 4096 m terrain lattice. Keep signed depth for the sea
+colour. Local rock, slopes and soil remain synthetic. The 384² × 6 weather solver feeds the existing
+virtual pages. Its heat, total water and partition into vapour and liquid start from annual
+means. Winds are tangent to the sphere. This is an initial condition with modelled water content.
+No seasonal cycle, tide, inland basin mask or measured local terrain is included.
+
+The first orbital view exposed reversed east and west despite passing the matching coordinate
+test. The survey now constructs east from north and the landing meridian. The orbit camera and
+map both face north. A foot ray measured 1742.699 m at the landing. The old 1332.714 m placement
+was underground. Moved the cloud route into the new bank, 250 m west and 2750 m north, 1050 m
+above the landing. The deck view is 1350 m above that. At this dry site, unit mist can give only
+0.000936 optical depth in six metres. Use mist strength 3 in the three-medium stress test.
+The wider terrain envelope also needed an orbital fix. Fit by transverse travel and check against
+1152 samples instead of 384. Sample the same remote sunlight square on a 96² grid instead of
+64² for enough cloudy rays. The error thresholds are unchanged.
+
+RTX 3080, `npm run check:planet -- --all`, 640 × 360 numerical views, 10 distinct 960 × 540
+swapchain captures, zero Vulkan validation errors. Mean absolute transmission errors follow.
+
+| Profile | Above | Inside | Mist | Ground | 38 km | Three-way overlaps at 6 m |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fast | .01928 | .00189 | .01515 | .01185 | .00692 | 1520 |
+| Balanced | .01868 | .00168 | .01529 | .01016 | .00696 | 3478 |
+| Ultra | .01302 | .00128 | .00992 | .00776 | .00429 | 8092 |
+
+Eight survey points included the two poles, date line, Greenwich, the Amazon, Sahara, Tibet and
+Australia. Maximum absolute differences from the source readings were 1.6 m in signed relief,
+0.0095 °C, 0.031 percentage points RH, 0.014 kg/m², 0.002 m/s per wind component and 0.020
+percentage points of cloud cover. After the cube and page filters the maximum datum difference at
+these sites was 17.6 m. These measurements cover interpolation and packing only.
+All 4096 frozen world samples agreed between orbit and ground. The local approximation differed
+by 0.74% in relative L1. The 32 fog checks, weather quality suite, optical segment and directional
+tests passed. The web build passed with its existing chunk size warning. No timing or comparison
+to another engine.
+
+By hand, start `FastMOTE.exe`, press **O**, then **Y**. India should lie west of Southeast Asia.
+Restore weather with **Y**, open **F6** and check the green Amazon, ochre Sahara and pale Tibetan
+Plateau. Close **F6**, descend with **3**, then use **F5** and **2**. Look for a mirrored coast,
+a sudden change in cloud altitude, a buried camera or a plume floating off the ground.
+
+## 2026-12-21 · Integrating non-empty chords from the eye to orbit
+
+[Integration across scales](optical-extent.md) records the derivation, scope and
+tests. The water solver now adds successive residual bounds on a clipped chord
+and integrates adjacent pieces with the same ancestor as one cubic. On 12,288
+camera intervals above the landing site, 3,085 of 7,395 wet intervals skipped at
+least two levels. In cloud it was 244 of 7,508. The bound covers the decoded
+lattice only. Outside it a shared leaf integrates the cloud or mist profile and
+clips the erosion thresholds before scalar quadrature. Averaging before erosion
+on purpose failed the new solar check at 0.28789 mean absolute error.
+
+The deep map concentrates knots inside the deck while retaining both tails.
+Distant receivers now solve the solar shell and integrate residual detail.
+Balanced direct transmission error at 8.6 degrees fell from 0.10443 to 0.07036.
+For remote ground receivers at 65 m footprint it fell from 0.38161 to 0.11446,
+still biased bright by 0.065. Against 384 samples from the unpaged field,
+orbital cloud transmission error at 38, 2400 and 8000 km fell from 0.03095,
+0.02814 and 0.02188 to 0.00717, 0.00062 and 0.00069. The orbital test covers
+clouds on rays reaching the inner shell. It does not check the whole light field.
+
+The same haze volumes now concentrate rows near the horizon and depth knots near
+dense air. From orbit they hold both sides of a tangent in radial coordinates.
+The change between adjacent mean cloud source estimates across the join peaked
+at 0.248% in Balanced, down from 0.476%. A first attempt reached 1.135%.
+The 12 m section over-emphasised errors in very short chords until its allowance
+was scaled by the distance used to display the result. All three profiles passed
+`npm run check:planet -- --all`, nine distinct captures, zero validation errors.
+Maximum camera MAE in Ultra rose from 0.01084 to 0.01143. The largest six-metre
+composition error rose to 0.001588 in Fast. The threshold remains 0.002.
+
+RTX 3080, 1920 x 1080 Balanced, 90 warm-up frames and 240 measured by
+`npm run bench:planet -- balanced`. Two runs around a saved build gave medians
+of 10.7482, 10.9020 (old), 10.7338 ms and p95 of 14.9298, 15.1919, 15.0282 ms.
+The smoke route gave 11.3617 / 16.0440 before and 11.1821 / 15.9303 ms after.
+All read 0% / 0%. An earlier smoke baseline was already 11.1892 / 15.8803.
+With `--passes` (1% / 0% both), far weather fell from 1.693 to 1.484 ms/frame.
+Sharing the four incident colours per workgroup recovered a slowdown after the
+haze changes. Deep light rose from 0.177 to 0.222, near scan from 0.039 to 0.043.
+No new persistent GPU storage. Fast and Ultra have no new timings.
+
+All 32 fog checks, weather quality, the two CPU optical suites and the Vite
+build passed. The main web bundle is 572.09 kB and still triggers Vite's size
+warning. The native build compiled 79 Vulkan shader stages.
+
+By hand, press 3 and watch the horizon from 40 to 28 km for rings or sudden
+changes in opacity. At F3 lower the sun and look for stripes. At F5 press 2,
+then Z and E once cloud, fog and smoke overlap. Strafe with A and D, return
+and check F6 for holes or sliding in the lower section. Press O and F6 from
+the normal view to inspect the weather pages.
+
+## 2026-12-21 · Faster optical queries and a grazing sun
+
+The [second set of measurements](optical-live.md) uses the same Balanced grids,
+strides and 1920 x 1080 Vulkan descent. The eight pinned procedural pages now
+touch in signed order at all seven mips. Filtering uses one hardware lookup.
+Far rays address the climate directory directly. Point rejection can use the
+finest guaranteed resident support mask. The polynomial solver combines two
+quadratic faces. Rewriting that solver alone made little difference to frame cost.
+A 160 x 90 table stores sky integrals before the phase functions. Two planes in
+each haze volume keep the depth prefix and angular samples in the same bindings.
+Net resource reduction 6.32 MiB before driver padding.
+
+`npm run bench:planet -- balanced`, 90 frames to warm up and 240 to measure.
+The saved build gave 11.7806 ms median and 16.1068 ms p95 (1% / 0% GPU load).
+Two runs gave 10.9442 / 15.1262 and 10.9513 / 15.2811 ms (0% / 0% both times).
+Separate `--passes` runs (1% / 1%, then 0% / 0%) put far weather at 1.961 then
+1.693 ms/frame, shade at 2.972 then 2.548, deep light at 0.252 then 0.177.
+The new `--smoke` route starts on the ground and lights the emitter on frame
+45 at a fixed 30 simulation steps per second. Median 11.2979 ms, p95 16.0041.
+With markers it built 240 plume fields, 0.064 ms/frame for that pass and 0.442 for
+the whole near scan. Both smoke runs read 0% / 0%. No Fast or Ultra timing here.
+
+The low sun correction now follows the slant distance through the first depth
+interval at the same sample count. At 8.6 degrees direct transmission MAE changed
+from 0.14694 to 0.10443 in Balanced and from 0.09389 to 0.06970 in Ultra. Fast
+still uses the cache alone (0.20603). Balanced at the higher sun changed from
+0.05241 to 0.05250. The test now requires at least 20% improvement over the cache
+at low sun for both corrected profiles. All profiles passed `check:planet -- --all`.
+Highest camera MAE 0.01969. Four sets of 4,096 directions per profile compared
+the angular cache to the old 20-segment integral. Peak RGB error 0.001756, peak
+transmission error 0.002505. Nine swapchain captures, zero validation errors.
+
+The valley check caught two missing texture bindings in the shared sky pass.
+After binding both haze volumes, all 32 fog checks passed. Both Node optical tests,
+`npm run quality:weather` and `npm run build` passed. Vite still reports a bundle
+above 500 kB. Four 960 x 540 swapchain captures (44, 59, 159, 229) differed from
+the saved build by at most 0.141 in mean absolute display luma and 13.93 at one
+pixel on the 0 to 255 scale. This comparison says little about temporal stability.
+
+By hand, press 3 for the descent and watch for bands around the horizon. At F3
+lower the sun slowly. Look for horizontal steps or a sudden change in cloud
+illumination. At F5 press 2, let smoke rise, press E and strafe with A and D.
+Return to the start and compare the smoke against the ground with F6 on and off.
+Look for holes, page seams or drift in the frozen plume.
+
+## 2026-12-21 · Integrating decoded optical fields on the GPU
+
+The [live path and measurements](optical-live.md) cover the Windows Vulkan build. The
+weather trees keep their child links when the eight probes look alike. A second
+pass bounds signed differences between decoded cloud and fog vertices at adjacent
+scales. A view or light ray can integrate a parent polynomial, split at the child
+planes or ask the generator for unresolved detail. Absent refinements inherit the
+parent. Smoke compiles once per simulation step. Both view and sun integrate the
+same centimetre grid, skipping empty blocks. The 12 m section reads those fields.
+The solar air table subdivides by height curvature. Far clouds still use numerical
+samples, with separate decisions for the light and an ordered response per segment.
+The error bounds cover one decoded refinement. General secondary transport, a
+streamed hierarchy of residuals and bounds on the full source remain open.
+
+`npm run check:planet -- --all` passed all three profiles and nine distinct swapchain
+captures with zero validation errors. Hardware-filtered Gauss samples initially missed
+the water tolerance. Reading all eight vertices and integrating the cubic passed the
+original test. Against explicit interpolation over 4,096 chords the largest excess
+over the bound was 0.00000197 (limit tightened to 0.00001). Worst smoke transmission
+difference 0.00002372, solar air table 0.000503. The largest three-way product error
+at 6 m was 0.001330. Worst camera MAE against 2 m quadrature was 0.01969 in Fast.
+Balanced cloud sunlight MAE was 0.05241, rising to 0.14694 at 8.6 degrees.
+Both Node optical checks, `npm run build`, the 32 fog checks and `npm run quality:weather`
+completed. The web build still reports a large bundle.
+
+On the RTX 3080, 1920 x 1080 Balanced, `npm run bench:planet -- balanced`, 90 warm-up
+frames and 240 measured, the idle checks read 1% / 1% before the change and 0% / 1%
+after. Median rose from 11.1036 to 11.8270 ms and p95 from 15.2720 to 16.2684 ms.
+One descent per build, about 6.5% slower, with no emitter. A separate `--passes` run
+(0% / 0%) gave 0.008 ms/frame for the bounds, 1.990 for far weather and 3.022 for
+shade. Extra storage amounts to 3.74 / 6.10 / 15.71 MiB by profile. No UE comparison.
+
+By hand, press 3 to descend. Watch the horizon and ground shadows for bands or
+jumps. Press F5 then 2, let smoke rise, lower clouds with Z, freeze with E and open
+F6. Strafe with A and D and return. In the lower section and again with F6 off,
+look for holes in the smoke, sliding features or a sudden change at a cell face.
+
+## 2026-12-21 · Continuous optical fields and a test for whole ray segments
+
+The [proposal](optical-field.md) separates the errors in end transmission, transmission
+along the segment and the local source. The [GPU design](optical-runtime.md) compares
+indices for the same field and specifies how a missing child inherits its parent.
+The [experiments](optical-experiments.md) use Node v24.11.1 and double precision.
+The native app and its shaders are unchanged by this design step.
+
+`node scripts/check-optical.mjs` passed. A 1 cm filament gave T = 0.449329 where
+20 midpoint samples over a metre gave 1. Leaving out the prefix term missed a
+radiance error of 0.162612. With 4,096 cells the constant source took one segment,
+but an alternating source needed every cell. That test knows the depth of a fixed
+chord in advance.
+
+`node scripts/check-directional.mjs` passed. On 512 synthetic rays through 1,024
+cycles the axial primitive bound accepted 356 camera segments and 366 shadows at
+0.001 absolute tolerance. Maximum accepted camera error was 0.000132 rounded up.
+The pointwise bound accepted no camera segments. Omitting the transverse correction
+on a tilted ray predicted zero depth error and missed 0.002210. A further 3,456
+grid and axis checks passed. No GPU cost, lighting convergence or UE comparison
+was measured. Test the sun columns first, including the cost of building the bounds.
+
+By hand, compare the two runs above with the tables. For the existing visual baseline,
+press O and F6, close the overlay with F6, descend with 3, then use F5 and 2.
+Freeze the smoke with E and move sideways with A and D. Watch for page edges,
+holes in the smoke or shadows that move while the air is still.
+
+## 2026-12-21 · Virtual climate and procedural pages for the medium octrees
+
+The local roots now share their 4,096 m world lattice with four ranks of atmospheric
+pages. Each 32-byte node packs the first child and its climate page in the same word.
+The renderer samples paged climate, cloud bands, erosion and smoke detail, including
+from orbit. The advection solver retains its own cube state and the 2 m comparison
+still uses the original source fields. See [weather](weather.md) for the page formats,
+residency rules, error table and GPU breakdown.
+
+The first cube skirts failed the seam test. Copying adjacent texels once and averaging
+the three corner texels passed all twelve edges and eight corners before and after
+advection. Using the cached band for fine detail pushed Fast flight MAE to 0.02136.
+Using the shared procedural pages at small footprints brought it down to 0.01993,
+close to the 0.02 limit. Balanced flight reached 0.01846. Six of its seven mean errors
+rose slightly. Its maximum mixed transmission difference was 0.001279 across the grid
+with 3,359 overlapping rays. No matching UE run was made.
+
+The native probes found 548 live pairs and 61,440 valid links. A lateral move retained
+439 and filled 113 pairs. A long cut replaced all 567 at its destination. With 16,384
+samples, forged finer keys returned the parent and a blank directory returned the global
+mip. All 13,636 sampled adjacent faces matched. Nine real swapchain captures exercised
+both F6 modes. All three profiles passed with no Vulkan validation errors.
+The native build compiled 70 stages. The valley passed 32 checks and the three-profile
+quality comparison. The web build passed with a Vite size warning for the 508 kB main chunk.
+
+The paged resources add 36.19 MiB including the directory. The planetary source textures
+are still allocated. In guarded 1080p descents Balanced median and p95 rose from 10.28
+and 14.40 ms to 11.15 and 15.41 ms. Ultra rose from 11.95 and 17.09 to 13.99 and
+18.59 ms. The separate Balanced marker run attributed 0.042 ms per frame to fills.
+Shade and far integration had larger increases. Hardware mip filtering reduced their
+cost relative to manual filtering. Each build had one whole-frame run per profile.
+
+By hand, press O then F6. Inspect the global climate tiles and regional weather pages.
+Use E to freeze and strafe with A or D. Watch for rectangular holes, repeated regions
+or sudden colour changes as a page turns over. Press 3 to descend and F6 to compare
+the image without the overlay. Look for rings or jumps at the local handover. At F5
+resume with E, press 2 and check the plume against the 12 m section.
+
+## 2026-12-21 · World-space octrees for cloud, fog and smoke
+
+The Vulkan planet now builds a shared medium hierarchy after the smoke and terrain updates.
+Each branch links to eight children in an Earth-fixed grid. The 15 levels run from 4,096 m
+to 25 cm. Clouds and mist can terminate in uniform water. Separate component masks protect
+thin smoke and cloud edges. Camera integration, the solar map and the smoke scan read the
+hierarchy. The nodes store sampled extinction, climate, velocity and a phase moment. Smoke
+has its own adjustable scattering asymmetry, initially 0.35. See the [weather notes](weather.md)
+for the sampling limits, costs and the F6 sections.
+
+The moving windows reserve 61,440 slots. Rebuilding them and the six finest sample levels
+uses 3.375 MiB of storage plus up to 2,304 bytes for smoke occupancy. Pruning saves traversal,
+but the builder still visits each slot. Climate and smoke keep their own simulation state.
+Beyond 28.672 km the orbital path still uses the climate cube and procedural detail.
+
+The first floating-point traversal disagreed with direct addressing at 221 of 32,768 points
+inside cloud. Reading integer octants fixed this. In each profile 196,608 probes across six
+views found zero address errors and zero missed components. A separate CPU calculation checked
+every child link in the mixed scene. With weather frozen, 3,584 shared one-metre cells changed
+by 0.13% relative L1 in mean cloud extinction as the eye moved.
+
+All seven views passed the 0.02 transmission MAE limit in each profile. Balanced inside and
+cut errors fell from 0.00520 and 0.00428 to 0.00518 and 0.00410. Ground rose from 0.00775 to
+0.00781. For 3,359 overlapping rays the mixed test's worst grid difference rose from 0.001214
+to 0.0012835 against a 0.002 limit. Both builds, `npm run check:planet -- --all`, the 32 valley
+checks and `npm run quality:weather` passed. Eight swapchain captures included the paused
+sections. Vulkan validation reported zero errors.
+
+Guarded 1920 × 1080 descents on the RTX 3080 gave Balanced median and p95 of 11.08 and
+14.81 ms, previously 11.38 and 15.22. Ultra gave 13.12 and 18.18 ms, previously 13.46 and
+18.76. Separate marker runs put the build at 0.031 and 0.030 ms per frame. Far integration
+saved 0.133 and 0.447 ms, while near slices cost an extra 0.025 and 0.080 ms respectively.
+One run per configuration cannot establish a repeatable frame gain. Smoke cost on this
+route and performance against a matched UE scene remain unmeasured.
+
+By hand, run FastMOTE.exe. Press F5 then 2. Let smoke rise for two seconds, freeze with E
+and open F6. Strafe with A and D. The 12 km and 12 m sections should show blue cloud,
+green fog and orange smoke around the white eye marker. Watch for sliding cells, holes
+or a plume detached from its source. Close F6, resume with E and lower the cloud with Z.
+Check the overlap for seams. Press 3 for the descent and watch for bands at cloud edges.
+
+## 2026-12-21 · Planetary cloud light and far integration
+
+Studied the local UE 5.8.2 cloud and reconstruction shaders. FastMOTE keeps one extinction
+integral and the near raster grid. The planet now bounds the terrain caches, tests the cloud
+profile before reading noise, and shares a lighting evaluation across two short intervals.
+The near grid refines the start of the sun path. The far source accounts for the low sun
+leaving the local map, and cloud tops keep directional shadows. The [weather notes](weather.md)
+record the method, tests and rejected half-resolution, interleaving and wider-stride trials.
+There is no matched UE run.
+
+At 640 × 360, Balanced direct solar transmission MAE fell from 0.12944 to 0.05313 over 2,748
+receivers against 2 m integration. The low sun remains harder at 0.13508. All seven static,
+moving and cut views stayed under 0.02 mean absolute camera transmission error. The mist
+and first moving view had slightly worse p95 error. At six metres 3,359 rays crossed all
+three media. The largest error against multiplying their separate transmissions was 0.001214.
+The 11-height lighting check changed at most 0.47% between adjacent samples. Vulkan validation
+reported no errors during the probes in all three profiles and seven Balanced swapchain captures
+with `npm run check:planet -- --all`. The valley passed 32 checks and the three-profile comparison
+against 2 m integration.
+
+Fast missed the same 0.02 target before these changes. Shorter steps through occupied air at the
+original column count reduced above and mist errors from 0.02020 and 0.02170 to 0.01637 and
+0.01865. Fast reached 0.01975 during flight. Keep an eye on this narrow margin.
+
+The benchmark now waits for the current submission before reading timestamps. Old results could
+repeat the preceding frame. Both sides were retimed at 1920 × 1080 with the idle guard. Ultra
+whole-frame GPU p95 fell from 20.55 to 18.98 ms and from 20.61 to 18.86 ms in a repeat. With
+`--passes`, its far mean fell from 3.713 to 3.183 ms per frame while near slices rose from
+0.464 to 0.512 ms. Balanced median changes disagreed between runs. Fast median rose by 0.76
+and 0.47 ms. Ultra still misses 16.67 ms at p95. Full-frame timings exclude CPU and presentation.
+
+**By hand** run FastMOTE.exe and press **3** for the descent. Inspect **F1** for a bright ring,
+**F2** for flat or striped cloud tops and **F3** for a jump in shadow as you fly. Lower the sun
+in **参数** and turn across the light. At **F5**, press **2**, let smoke rise and press **Z**
+to settle the cloud. Freeze with **E** and strafe using **A** and **D**. Look for a sliding
+plume, a bright outline where the media overlap or a stale image after a cut. Resume with **E**
+and press **Z** to lift the cloud again.
+
 ## 2026-12-21 · Windows launcher
 
 Double-click `start.bat` at the project root to open FastMOTE. It builds the native app only if

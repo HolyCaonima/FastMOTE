@@ -278,7 +278,7 @@ export class Renderer {
         const { gpu, uniform, drawing, sight, blocks, wide, seen, picture, smoothed, offsets, hullDepth, meterBuffer: meter, heights } = this;
         if (!drawing || !sight || !seen || !picture || !smoothed || !offsets || !hullDepth) throw new Error('set a size before drawing');
         const solid = hullDepth.createView();
-        const { near, far, optical, repeat, shafts, grain, world } = this.fog.bindings;
+        const { near, far, optical, repeat, shafts, grain, world, directory } = this.fog.bindings;
         const groups: Groups = {
             show: scene.attach?.({ uniform, drawing, blocks, sight }) ?? null,
             cut: bind(gpu, p.cut, uniform, scene.pages, drawing),
@@ -287,7 +287,7 @@ export class Renderer {
             splat: bind(gpu, p.splat, uniform, scene.pages, drawing, scene.place, scene.look, seen, solid, wide),
             wide: bind(gpu, p.wide, uniform, scene.pages, drawing, scene.table, scene.place, scene.look, wide, seen, solid),
             shade: far.map(out => bind(gpu, p.shade, uniform, seen, scene.look, picture.createView(), offsets.createView(), scene.pages,
-                scene.place, solid, meter, drawing, scene.table, sight, ...this.charts.looks, ...this.air.looks, near, out, optical, repeat, shafts, grain, world)),
+                scene.place, solid, meter, drawing, scene.table, sight, ...this.charts.looks, ...this.air.looks, near, out, optical, repeat, shafts, grain, world, directory)),
             filter: bind(gpu, p.filter, uniform, picture.createView(), offsets.createView(), smoothed.createView()),
         };
         if (scene.ground) {
@@ -310,6 +310,13 @@ export class Renderer {
         r.set('eye_rest', view.eye.map((v, k) => v - whole[k]! * unit));
         r.set('unit', unit);
         r.set('middle', this.round ? view.eye.map((v) => -v) : [0, -1e7, 0]);
+        // Form the ray moments before rounding to float. The tiny angle
+        // separating a distant pixel from nadir still resolves metres.
+        const [x,y,z] = view.eye;
+        const line = ([a,b,c]: Vec3) => [y*c-z*b,z*a-x*c,x*b-y*a,-(x*a+y*b+z*c)];
+        r.set('line_centre', line(view.ahead));
+        r.set('line_right', line(view.right));
+        r.set('line_up', line(view.up));
         r.set('deep', this.deep);
         const seen = (p: Vec3 | undefined): number[] => (p ? p.map((v, k) => v - view.eye[k]!) : [0, 0, 0]);
         r.set('right', view.right);
@@ -372,7 +379,7 @@ export class Renderer {
         const groups = this.groups ?? this.bindScene(p, scene);
         this.turn++;
         // Only a frame that is shown is shifted and kept: the checks' frames are drawn as they are.
-        const upscale = !!target && this.look.upscale;
+        const upscale = !!target && this.look.upscale && !this.fog.section;
         if (upscale) {
             if (!this.upscaling) this.upscaler.forget();
             this.upscaler.size(width, height, this.shownWidth, this.shownHeight);
@@ -467,6 +474,7 @@ export class Renderer {
         }
         scene.prepare?.(encoder, named, this.watch);
         draw(true);
+        this.fog.inspect(encoder, this.smoothed!);
         if (pops) {
             encoder.clearBuffer(this.steps);
             run('pop meter', p.pops, this.popGroup!, ...tiles);

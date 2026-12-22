@@ -4,8 +4,8 @@ use std::{env, fs, io::Write, path::Path};
 
 const MODULES: &str = "choose gather gather_splits refine refine_splits emit show cut hull splat wide shade
     filter pops feet present sharpen upscale chart-cut chart-splat chart-sun chart-top air-tables haze
-    weather-world weather-relief weather-smoke weather-depth weather-noise weather-light-map
-    weather-probe weather-resolved weather-reference weather-shafts weather-diffuse weather-far fog-slices fog-scan";
+    weather-world weather-paint weather-fill weather-relief weather-smoke weather-depth weather-noise weather-light-map weather-branches weather-section
+    weather-bounds weather-sky-test weather-soot weather-probe weather-vt-test weather-integral-test weather-resolved weather-reference weather-shafts weather-diffuse weather-far fog-slices fog-scan";
 
 fn source(name: &str) -> String {
     let read = |s: &str| fs::read_to_string(format!("src/shaders/{s}.wgsl")).unwrap();
@@ -22,6 +22,12 @@ fn source(name: &str) -> String {
     }
     text += &file;
     // Same store as roomOf(1). Specialise the two split passes separately.
+    // Native weather passes are submitted only for a live globe. Remove
+    // the flat valley loops here, before inlining the two density laws.
+    // Shade also runs with weather off and must keep the runtime flag.
+    if matches!(name, "weather-far" | "fog-slices" | "weather-light-map" | "fog-scan" | "weather-shafts") {
+        text = text.replace("F.planet", "1u");
+    }
     let mut result = String::new();
     if name == "splat" || name == "wide" {
         result.push_str("fn pack_hit(v: vec2u) -> u64 { return (u64(v.y) << 32u) | u64(v.x); }\n");

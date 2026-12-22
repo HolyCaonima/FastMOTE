@@ -177,5 +177,5 @@ fn far_corner(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
 
 @fragment
 fn sky_colour(@builtin(position) at: vec4f) -> @location(0) vec4f {
-    return vec4f(open_sky(normalize(ray_of(at.xy))), 1.0);
+    return vec4f(open_sky(normalize(ray_of(at.xy)),at.xy), 1.0);
 }

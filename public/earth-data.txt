@@ -1,0 +1,18 @@
+FastMOTE Earth seed v1
+
+Global relief from SRTM15+ v2.7, Tozer et al. (2019), doi:10.1029/2019EA000658.
+Distributed by the Generic Mapping Tools remote data service at 6 arc minutes
+with a 31.5 km full-width Gaussian filter.
+https://www.generic-mapping-tools.org/remote-datasets/earth-relief.html
+
+NCEP/NCAR Reanalysis 1 data provided by the NOAA Physical Sciences Laboratory,
+Boulder, Colorado, USA, https://psl.noaa.gov/
+Kalnay et al. (1996), The NCEP/NCAR 40-Year Reanalysis Project.
+https://psl.noaa.gov/data/gridded/data.ncep.reanalysis.html
+1991-2020 monthly long-term means of air temperature, relative humidity,
+zonal and meridional winds at sigma 0.995, column precipitable water and
+total cloud cover. Cloud cover is interpolated from the Gaussian grid.
+
+The packed derivative stores signed heights and annual normals. Interpolation,
+wind basis, packing and the weather model are FastMOTE processing.
+See scripts/prepare-earth.py for the source files and reproducible conversions.

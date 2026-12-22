@@ -103,7 +103,7 @@ fn noise_in(s: Spot, bits: u32, seed: u32) -> f32 {
     return noise((s.at >> vec3u(bits)) + vec3i(whole), f - whole, seed);
 }
 
-// The lie of the land, in waves of 33 km and more: where mountains are, and where it is dry.
+// Modulation of local rock and soil. The continental shape comes from the DEM.
 fn relief_at(s: Spot) -> f32 {
     return smoothstep(0.02, 0.40, noise_in(s, 27u, 11u) + 0.5 * noise_in(s, 25u, 12u) + 0.35 * noise_in(s, 23u, 15u) + 0.04);
 }
@@ -121,22 +121,17 @@ fn rocky_on_the_whole(relief: f32) -> f32 { return smoothstep(-0.35, 0.60, 0.4 *
 // The coarsest shape: a ball, in metres above the ground.
 fn base_height(p: vec3f) -> f32 { return length(p) - RADIUS; }
 
-// How steep the waves are that a level adds, and how much they are ridges instead of hills. From 130 km down to
-// 250 m the mountains and the plains differ; below that it is rock that matters.
-// `high` is how high the ground lies there: valleys fill up and are smooth, peaks are rough.
+// Add unresolved relief below the DEM lattice. Valleys fill up and are smooth.
 fn steepness(level: u32, relief: f32, rock: f32, high: f32) -> vec2f {
     if (level >= 14u) { return vec2f(mix(0.034, 0.088, rock), 0.75 * rock); }
+    if (level <= 8u) { return vec2f(0.0); }
     let e = f32(level);
-    if (level <= 3u) { return vec2f(0.0015, 0.0); }
-    let wild = select(clamp((high - 100.0) / 1900.0, 0.25, 1.5), 1.0, level < 7u);
-    let mountain = 0.165 * wild * exp2(-0.62 * max(0.0, 8.0 - e));
+    let mountain = 0.165 * clamp((high - 100.0) / 1900.0, 0.25, 1.5);
     let plain = max(0.0030, 0.042 * exp2(-0.36 * (14.0 - e)));
-    return vec2f(mix(plain, mountain, relief), 0.75 * relief);
+    return vec2f(mix(plain, mountain, relief) * smoothstep(8.0, 12.0, e), 0.75 * relief);
 }
-// Mountain ranges stand on land that is lifted as a whole. One level does it, coarse enough to hold it and fine
-// enough for the shape of the ranges.
-const LIFTED = 6u;              // cells of 4 km
-fn lift(relief: f32) -> f32 { return 2300.0 * relief * relief; }
+// Inject the DEM once. Descendants inherit it through B-spline refinement.
+const LIFTED = 6u;              // cells of 4096 m
 
 fn octave(n: f32, steep: vec2f) -> f32 {
     let ridge = 0.34 - abs(n) * 1.5;
@@ -157,6 +152,7 @@ fn kept(wave: f32, h: f32) -> vec2f {       // for cells of h, and of 2 h
 // All that a colour depends on but the slope. A splat and its parent's look share it: the noise is what costs.
 // Where there are two numbers, the second is for the parent.
 struct Place {
+    elevation_m: f32,
     up    : vec3f,
     relief : f32,
     sand  : f32,
@@ -301,9 +297,11 @@ fn snow_on(up: vec3f, high: f32) -> f32 {
 //
 // `above` is how far the spot lies above the ground, in metres. A splat may miss the ground by a tenth of its cell.
 // From orbit that is six kilometres, and such splats shone white, in dotted rings where bricks meet.
-fn place_at(s: Spot, h: f32, land: Land, above: f32) -> Place {
+fn place_at(s: Spot, h: f32, land: Land, above: f32, elevation_m: f32) -> Place {
     var r : Place;
     r.up = normalize(metres(s));
+    r.elevation_m = elevation_m;
+    if (elevation_m < 0.0) { return r; }
     r.relief = land.relief;
     let high = altitude(s) - above;
     r.grain = vec2f(land.tone);
@@ -331,11 +329,10 @@ fn place_at(s: Spot, h: f32, land: Land, above: f32) -> Place {
     r.beds = beds.tone;
     r.rust = beds.rust;
     r.sand = land.arid * (1.0 - 0.8 * land.relief);
-    // Where cells are too large for the ranges to stand on lifted land, they lie lower than they will. The snow
-    // knows better. Splat and parent are asked at the splat's own place, so this is one answer for both: with two,
-    // the parents of one single level had the lift twice, and a white ring went round the eye.
-    r.snow = snow_on(r.up, high + select(0.0, lift(land.relief), h > 1.01 * cell_size(LIFTED)));
-    r.alpine = smoothstep(1300.0, 2600.0, high);
+    // Bricks coarser than the DEM still know their climate altitude.
+    let surface = select(high, max(elevation_m, 0.0), h > 1.01 * cell_size(LIFTED));
+    r.snow = snow_on(r.up, surface);
+    r.alpine = smoothstep(1300.0, 2600.0, surface);
     r.peaks = land.relief * 9.5 * sqrt(vec2f(h, 2.0 * h)) / 3200.0;
     return r;
 }

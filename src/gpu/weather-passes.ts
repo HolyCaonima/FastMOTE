@@ -3,7 +3,9 @@
 import type { Gpu } from './device.ts';
 import type { Air } from './air.ts';
 import { emptyWorld, planetWeather } from './planet-weather.ts';
+import { pageDirectory } from './weather-pages.ts';
 import { makeSmoke } from './smoke.ts';
+import { mediumTree, mediumNodeBytes, opticalBytes } from './medium-tree.ts';
 import { makeClimate } from './climate.ts';
 import { bind, computeProgram, shaderModule, shaderText } from './programs.ts';
 
@@ -20,7 +22,7 @@ const knots = Number(/const FAR_KNOTS\s*=\s*(\d+)/.exec(grid)![1]);
 const levels = 7;
 
 export interface Receivers {
-    near: GPUTextureView; far: GPUTextureView[]; optical: GPUTextureView; repeat: GPUSampler; shafts: GPUTextureView; world: GPUTextureView; grain: GPUTextureView;
+    near: GPUTextureView; far: GPUTextureView[]; optical: GPUTextureView; repeat: GPUSampler; shafts: GPUTextureView; world: GPUTextureView; directory: GPUBuffer; grain: GPUTextureView;
 }
 export type Shadows = [GPUBuffer, GPUTextureView, GPUSampler];
 type Named = (label: string) => GPUComputePassDescriptor;
@@ -87,17 +89,24 @@ export async function weatherPasses(gpu: Gpu, quality: Quality, frame: GPUBuffer
     // The simulation lattice is world data. Resampling the relief at different
     // quality settings shifted a single cloud's base by 265 metres.
     const globe = planet ? await planetWeather(gpu, frame, grain, repeat) : undefined;
-    const world = globe?.world ?? emptyWorld(gpu);
+    const world = globe?.pages.world ?? grain;
+    const detail = globe?.pages.detail ?? grain;
+    const directory = globe?.pages.directory ?? pageDirectory(gpu);
+    const referenceWorld = globe?.state ?? emptyWorld(gpu);
     const field = globe?.height ?? climate!.view;
-    const smoke = planet ? await makeSmoke(gpu, frame, field, grain, linear, repeat, { fast: 48, balanced: 64, ultra: 96 }[quality]) : undefined;
-    const sun = bind(gpu, map, frame, grain, repeat, optical, field, world);
-    const banks = bind(gpu, deposit, frame, grain, repeat, ...shadows, optical, field, world);
+    const smoke = planet ? await makeSmoke(gpu, frame, field, grain, linear, repeat, { fast: 48, balanced: 64, ultra: 96 }[quality], detail) : undefined;
+    const tree = globe && smoke ? await mediumTree(gpu, frame, detail, repeat, globe, smoke, linear) : undefined;
+    const noHits = device.createBuffer({ size: 8, usage: GPUBufferUsage.STORAGE });
+    const cells = tree?.nodes ?? device.createBuffer({ size: mediumNodeBytes, usage: GPUBufferUsage.STORAGE });
+    const samples = tree?.atlas ?? grain;
+    const envelopes = tree?.envelopes ?? device.createBuffer({ size: opticalBytes, usage: GPUBufferUsage.STORAGE });
+    const sun = bind(gpu, map, frame, detail, repeat, optical, field, world, cells, directory, samples, envelopes);
+    const banks = bind(gpu, deposit, frame, detail, repeat, ...shadows, optical, field, world, cells, samples, directory, envelopes);
     const beams = bind(gpu, shade, frame, optical, repeat, through!, linear, null, shafts, ...shadows);
     const integrate = bind(gpu, scan, frame, atlas, through!, null, whole!, linear, near, shafts, added!, left!,
-        indirect, repeat, smoke?.view ?? grain, optical, grain, ...shadows);
-    const distant = far.map((out, i) => bind(gpu, trace, frame, grain, repeat, ...shadows, optical, through!, many!, whole!, linear,
-        added!, left!, near, far[1 - i]!, out, stops, shafts, field, indirect, world));
-    const noHits = device.createBuffer({ size: 8, usage: GPUBufferUsage.STORAGE });
+        indirect, repeat, smoke?.soot ?? grain, optical, smoke?.blocks ?? noHits, ...shadows, cells);
+    const distant = far.map((out, i) => bind(gpu, trace, frame, detail, repeat, ...shadows, optical, through!, many!, whole!, linear,
+        added!, left!, near, far[1 - i]!, out, stops, shafts, field, indirect, world, globe?.bounds ?? noHits, directory, cells, envelopes, samples));
     let bound: { depth: GPUTexture; seen: GPUBuffer; group: GPUBindGroup } | undefined;
     const dispatch = (encoder: GPUCommandEncoder, named: Named, label: string, pipeline: GPUComputePipeline, group: GPUBindGroup, x: number, y: number) => {
         const pass = encoder.beginComputePass(named(label));
@@ -133,7 +142,7 @@ export async function weatherPasses(gpu: Gpu, quality: Quality, frame: GPUBuffer
     const bytes = 8 * (fw * fh + w * h * (2 * across * rows + slices) + 2 * fw * fh * (knots + 2) + n * n * (slices + 1 + metadata))
         + 2 * n * n * (slices / 2 + 1 + metadata) + Array.from({ length: levels }, (_, i) => 4 * (128 >> i) ** 3).reduce((a, b) => a + b, 0);
     return {
-        receivers: { near, far, optical, repeat, shafts, grain, world }, grain, climate, field, globe, smoke, noHits, light, draw,
-        bytes: bytes + (climate?.bytes ?? 0) + (globe?.bytes ?? 0) + (smoke?.bytes ?? 0),
+        receivers: { near, far, optical, repeat, shafts, grain: detail, world, directory }, referenceWorld, grain, climate, field, globe, smoke, tree, noHits, light, draw,
+        bytes: bytes + (climate?.bytes ?? 0) + (globe?.bytes ?? directory.size) + (smoke?.bytes ?? 0) + (tree?.bytes ?? cells.size + envelopes.size),
     };
 }

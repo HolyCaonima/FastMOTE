@@ -4,11 +4,14 @@ import type { Camera, Vec3 } from '../camera.ts';
 
 // The default route descends through a high-density column, then curves back
 // over the ridge as the ground nears.
+export const CLOUD_VIEW = 1050;
+export const ABOVE_CLOUD = CLOUD_VIEW + 1350;
+
 export function placeCamera(camera: Camera, up: Vec3, radius: number, h: number, pitch: number, turn: number, offset: number) {
     const d = Math.hypot(up[0], up[2]);
-    const east: Vec3 = d > 1e-6 ? [-up[2]/d,0,up[0]/d] : [1,0,0];
-    const north: Vec3 = [-east[2]*up[1],east[2]*up[0]-east[0]*up[2],east[0]*up[1]];
-    const v = up.map((x,k) => x*radius + offset*(-1260*east[k]! + 1148*north[k]!));
+    const west: Vec3 = d > 1e-6 ? [-up[2]/d,0,up[0]/d] : [1,0,0];
+    const north: Vec3 = [-west[2]*up[1],west[2]*up[0]-west[0]*up[2],west[0]*up[1]];
+    const v = up.map((x,k) => x*radius + offset*(250*west[k]! + 2750*north[k]!));
     const len = Math.hypot(...v);
     const eye = v.map(x => x*(radius+h)/len) as Vec3;
     camera.look(eye, [eye[0]+30,eye[1]+8,eye[2]+20]);

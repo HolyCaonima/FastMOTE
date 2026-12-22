@@ -33,7 +33,7 @@ fn corner(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Dis
     let own = unpack_normal(look[id].x);
     let way = elder_normal(place[elder_from(F) + id], own);
     let normal = normalize(mix(way, own, slide));
-    let rel = from_eye(F, page.origin) + page.size * unpack_place(word) + way * (unpack_slide(word) * page.spacing * (1.0 - slide));
+    let rel = from_eye(F, page.origin) + resolved_place(page,word,look[id].y,own) + way * (unpack_slide(word) * page.spacing * (1.0 - slide));
     let radius = bitcast<f32>(drawing.list[index].x);
     let q = array<vec2f, 6>(vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(-1.0, 1.0), vec2f(-1.0, 1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0))[v];
 
@@ -51,7 +51,7 @@ fn corner(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Dis
     }
     var out: Disc;
     if (i >= arrayLength(&wide.ids)) { out.at = vec4f(2.0, 2.0, 2.0, 1.0); return out; }
-    out.bend = unpack_bend(look[id].y, slide) / page.spacing;
+    out.bend = unpack_bend(look[id].y, slide, page) / page.spacing;
     out.at = vec4f(mix(low, high, q * 0.5 + 0.5), 0.5, 1.0);
     if (dot(normal, rel) >= min(out.bend * radius, 1.0) * length(rel) || any(low >= high)) { out.at = vec4f(2.0, 2.0, 2.0, 1.0); }      // faces away, or out of sight
     out.rel = rel;

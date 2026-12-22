@@ -7,7 +7,9 @@ import { bind, computeProgram } from './programs.ts';
 
 const SEA = 6371, AIR = 100;        // kilometres, as in air.wgsl
 const PEAK = 15;                    // no mountain is higher
-const HAZE = [160, 90, 32] as const;
+// Nearby, two angular layers follow 32 distance samples. From orbit
+// both volumes instead hold two phase-independent terms at 17 heights.
+const HAZE = [160, 90, 34] as const;
 
 interface Programs { through: GPUComputePipeline; again: GPUComputePipeline; whole: GPUComputePipeline; haze: GPUComputePipeline }
 

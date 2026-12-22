@@ -1,5 +1,11 @@
 // Offscreen probes use the same VkDevice, shaders and descriptors as the window.
+import {ABOVE_CLOUD, CLOUD_VIEW} from '../src/world/flight.ts';
 import {bind,computeProgram} from '../src/gpu/programs.ts';
+import {verifyPaths} from './verify-paths.js';
+import {verifyEarth} from './verify-earth.js';
+import {verifyPages} from './verify-pages.js';
+import {verifyOptics,verifySky,verifyShell,verifyChords,verifySun,verifyPrefix} from './verify-optics.js';
+import {PROFILES} from '../src/gpu/weather-passes.ts';
 const assert = {
     ok(condition, message='Verification failed') { if(!condition) throw Error(message); },
     equal(a,b) { if(a!==b) throw Error(a+' != '+b); },
@@ -29,8 +35,8 @@ export async function verify(gpu,renderer,camera,up,ground,pose) {
     const input = buffer(capacity, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
     const output = buffer(3*capacity, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC);
     const read = buffer(3*capacity, GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ);
-    const { world, grain, repeat } = fog.bindings;
-    const group = bind(gpu, pipeline, renderer.uniform, grain, repeat, world, fog.passes.field, fog.passes.smoke.view, input, output, fog.bindings.near);
+    const { world, grain, repeat, directory } = fog.bindings;
+    const group = bind(gpu, pipeline, renderer.uniform, grain, repeat, world, fog.passes.field, fog.passes.smoke.view, input, output, fog.bindings.near, null, null, null, null, directory);
     async function probe(points) {
         const n = points.length / 4;
         device.queue.writeBuffer(input, 0, points);
@@ -54,16 +60,26 @@ export async function verify(gpu,renderer,camera,up,ground,pose) {
     for (let j=0; j<64; j++) for (let i=0; i<64; i++) {
         for (const repeat of [0, 16384]) {
             const d = up.map((x,k) => x + ((i*130-4160+repeat)*east[k] + (j*130-4160)*north[k])/6371000);
-            grid.push(...d, ground + 1950);
+            grid.push(...d, ground + CLOUD_VIEW);
         }
     }
     const targets = new Float32Array(grid);
     pose(12000000, -Math.PI/2);
     await draw(3);
+    await verifyEarth(gpu,probe,input,output,read,assert,console);
+    await verifyPaths(gpu,renderer,input,output,read,assert,console);
     const orbit = await probe(targets);
     pose(1.7, -0.08);
     await draw(72);
+    const hear=renderer.onFeet;
+    renderer.feet={at:up.map(x=>x*(6371000+ground+5)),down:up.map(x=>-x),course:[0,0,0],arc:0,rise:0};
+    let foot;
+    renderer.onFeet=(_,heights)=>{foot=ground+5+heights[12];};
+    await draw(1);
+    renderer.feet=null;
+    renderer.onFeet=hear;
     const local = await probe(targets);
+    assert.ok(Math.abs(foot-ground)<0.5, 'Landing point differs from foot survey '+foot);
     let error = 0, difference = 0, mass = 0;
     for (let i=0; i<local.length; i+=24) {
         assert.equal(local[i+4], orbit[i+4]);
@@ -75,11 +91,11 @@ export async function verify(gpu,renderer,camera,up,ground,pose) {
     console.log('PASS 4096 frozen world samples at orbit and ground, local relative L1 error',error/mass,'16 km offset change',difference/mass);
     const here = await probe(new Float32Array([...up, ground]));
     assert.ok(Math.abs(here[6] - ground) < 8);
-    console.log('PASS ground cache vs landing survey', here[6], ground);
+    console.log('PASS ground cache vs landing survey', here[6], ground, foot);
 
     const seams = [];
     for (let axis=0; axis<3; axis++) for (const sign of [-1,1]) for (const side of [-1,1]) {
-        for (const t of [-0.99, -0.5, 0, 0.5, 0.99]) for (const delta of [-1e-6,1e-6]) {
+        for (const t of [-1,-0.99, -0.5, 0, 0.5, 0.99,1]) for (const delta of [-1e-6,1e-6]) {
             const p = [t,t,t];
             p[axis] = sign*(1+delta);
             p[(axis+1)%3] = side;
@@ -92,7 +108,7 @@ export async function verify(gpu,renderer,camera,up,ground,pose) {
         for (let i=0; i<edges.length; i+=24) for (let k=0; k<4; k++) {
             max = Math.max(max, Math.abs(edges[i+k]-edges[i+12+k]) / (k===3 ? 2300 : 1));
         }
-        assert.ok(max < 0.005, 'Discontinuous climate on a cube edge');
+        assert.ok(max < 0.005, 'Discontinuous climate on a cube edge '+max);
         console.log('PASS 12 cube seams, worst normalized difference', max);
     };
     await checkSeams();
@@ -106,9 +122,115 @@ export async function verify(gpu,renderer,camera,up,ground,pose) {
     const { near, far, shafts } = fog.bindings;
     fog.paused = true;
     const quality = [];
-    for (const [name,h,pitch,offset] of [['above',3250,-0.42,0],['inside',1900,-0.02,1],['mist',145,0,0],['ground',1.7,-0.08,0]]) {
-        pose(h,pitch,0.16,offset);
-        await draw(35);
+    const tree = fog.passes.tree;
+    const spatial = await computeProgram(gpu, 'weather-probe', { entry: 'spatial' });
+    const branches = bind(gpu, spatial, renderer.uniform, grain, repeat, world, fog.passes.field,
+        fog.passes.smoke.view, null, output, null, null, tree.nodes, tree.atlas, linear, directory);
+    async function checkFamilies() {
+        const {nodes,layout,levels,side} = tree;
+        const e = device.createCommandEncoder();
+        e.copyBufferToBuffer(nodes,0,read,0,nodes.size);
+        device.queue.submit([e.finish()]);
+        await read.mapAsync(GPUMapMode.READ);
+        const data = new Uint32Array(read.getMappedRange(0,nodes.size));
+        const stride = layout.size/4;
+        const offset = key => layout.fields[key].offset/4;
+        const link=offset('child'), mask=offset('support'), range=offset('range_'), soot=offset('soot');
+        const eye = camera.view().eye;
+        let open=0, flat=0, empty=0, smokeCells=0, combined=0, phaseMin=1, phaseMax=-1;
+        // Reconstruct the world keys in double precision, independently
+        // of the GPU's signed shifts and the child's stored address.
+        for (let l=0; l<levels; l++) {
+            const edge = 4096 / 2**l;
+            const start = eye.map(x => Math.floor(x/edge/(l?2:1))*(l?2:1) - 8);
+            const low = eye.map(x => Math.floor(x/edge)-4);
+            for (let i=0; i<side**3; i++) {
+                const at = (l*side**3+i)*stride;
+                const bits = data[at+mask];
+                const interval = data[at+range];
+                assert.ok(half(interval&65535)<=half(interval>>>16),'Reversed tree density range');
+                if ((bits&7)===0) empty++;
+                if (bits&(1<<30)) flat++;
+                const particle = data[at+soot];
+                if (particle&65535) {
+                    smokeCells++;
+                    if ((bits&7)===7) combined++;
+                    const g=half(particle>>>16);
+                    phaseMin=Math.min(g,phaseMin);
+                    phaseMax=Math.max(g,phaseMax);
+                }
+                let base = 0xffffffff;
+                if ((bits&7)!==0 && l+1<levels) {
+                    const x=start[0]-low[0]+2*((i>>3)&7)+(i&1);
+                    const y=start[1]-low[1]+2*((i>>6)&7)+((i>>1)&1);
+                    const z=start[2]-low[2]+2*((i>>9)&7)+((i>>2)&1);
+                    if (Math.min(x,y,z)>=0 && Math.max(x,y,z)<8) {
+                        base=(l+1)*side**3+8*(x+8*y+64*z);
+                        open++;
+                    }
+                }
+                assert.equal(data[at+link]&65535,base&65535);
+            }
+        }
+        read.unmap();
+        console.log('Tree families',{open,flat,empty,smokeCells,combined,phaseMin,phaseMax});
+        assert.ok(open>0 && flat>0 && empty>0 && combined>0 && phaseMax>phaseMin,'Missing tree states');
+    }
+    async function checkTree(name) {
+        const n = 32768;
+        const e = device.createCommandEncoder();
+        const pass = e.beginComputePass();
+        pass.setPipeline(spatial);
+        pass.setBindGroup(0, branches);
+        pass.dispatchWorkgroups(n/64);
+        pass.end();
+        e.copyBufferToBuffer(output,0,read,0,n*16);
+        device.queue.submit([e.finish()]);
+        await read.mapAsync(GPUMapMode.READ);
+        const data = new Float32Array(read.getMappedRange(0,n*16));
+        let misses=0, links=0, empty=0, waterError=0, smoky=0, wet=0;
+        for (let i=0; i<data.length; i+=4) {
+            if (data[i]&7) misses++;
+            if (data[i]&24) links++;
+            if (data[i+1]&4) smoky++;
+            if (data[i+1]&3) wet++;
+            if (data[i+2]===0) empty++;
+            waterError+=data[i+3];
+        }
+        read.unmap();
+        console.log('Tree',name,{n,misses,links,empty,wet,smoky,waterMAE:waterError/n,bytes:tree.bytes});
+        assert.ok(!links && !misses && empty>0 && waterError/n<0.0002,'Invalid medium tree '+name);
+        if (name==='mixed') assert.ok(smoky>0 && wet>0, 'Missing smoke or water probes');
+    }
+    async function sunlight(low = false) {
+        const sun = await computeProgram(gpu, 'weather-probe', { entry: 'sunlight' });
+        const group = bind(gpu, sun, renderer.uniform, grain, repeat, world, fog.passes.field,
+            null, null, output, null, fog.bindings.optical, tree.nodes, tree.atlas, null, directory, tree.envelopes);
+        const e = device.createCommandEncoder();
+        const pass = e.beginComputePass();
+        pass.setPipeline(sun);
+        pass.setBindGroup(0, group);
+        pass.dispatchWorkgroups(8,8,4);
+        pass.end();
+        const bytes = 64*64*4*16;
+        e.copyBufferToBuffer(output,0,read,0,bytes);
+        device.queue.submit([e.finish()]);
+        await read.mapAsync(GPUMapMode.READ);
+        const values = new Float32Array(read.getMappedRange(0,bytes));
+        let n = 0, cached = 0, rendered = 0;
+        for (let i=0; i<values.length; i+=4) {
+            if (!values[i]) continue;
+            n++;
+            cached += Math.abs(values[i+1] - values[i+2]);
+            rendered += Math.abs(values[i+1] - values[i+3]);
+        }
+        read.unmap();
+        console.log(low ? 'Low sun' : 'Cloud sunlight','samples',n,'T MAE cache',cached/n,'rendered',rendered/n);
+        await verifySun(gpu,renderer,output,read,assert,console,low);
+        const target = profile === 'fast' ? 1.001 : low ? 0.8 : 0.75;
+        assert.ok(n > 1000 && rendered <= cached * target && rendered/n < 0.25, 'Solar transmission regression');
+    }
+    async function transmission(name) {
         const reference = await fog.reference(2, renderer.uniform, renderer.hullDepth, renderer.seen);
         const g = bind(gpu, reconstruction, renderer.uniform, renderer.hullDepth.createView(), near, far[fog.index], shafts, linear, output, renderer.seen);
         const e = device.createCommandEncoder();
@@ -121,11 +243,30 @@ export async function verify(gpu,renderer,camera,up,ground,pose) {
         device.queue.submit([e.finish()]);
         await read.mapAsync(GPUMapMode.READ);
         const resolved = new Float32Array(read.getMappedRange(0,reference.length*4));
+        const bias = reference.reduce((sum,t,i)=>sum+resolved[i]-t,0)/reference.length;
         const errors = reference.map((t,i)=>Math.abs(t-resolved[i])).sort((a,b)=>a-b);
         read.unmap();
         const mae = errors.reduce((a,b)=>a+b)/errors.length;
-        console.log(name,'local T MAE',mae,'P95',errors[Math.floor(errors.length*0.95)]);
+        console.log(name,'local T MAE',mae,'P95',errors[Math.floor(errors.length*0.95)],'bias',bias);
         quality.push(mae);
+    }
+    for (const [name,h,pitch,offset] of [['above',ABOVE_CLOUD,-0.42,0],['inside',CLOUD_VIEW,-0.02,1],['mist',145,0,0],['ground',1.7,-0.08,0]]) {
+        pose(h,pitch,0.16,offset);
+        await draw(35);
+        await transmission(name);
+        await checkTree(name);
+        if (name==='inside' || name==='ground') await verifyChords(gpu,renderer,output,read,assert,console,name);
+        if (name === 'ground') await verifySky(gpu,renderer,output,read,assert,console);
+        if (name === 'inside') {
+            await sunlight();
+            await verifySky(gpu,renderer,output,read,assert,console);
+            const saved = renderer.look.sun;
+            renderer.look.sun = up.map((x,k) => x*0.15 + east[k]*Math.sqrt(1-0.15**2));
+            await draw(3);
+            await sunlight(true);
+            await verifySky(gpu,renderer,output,read,assert,console);
+            renderer.look.sun = saved;
+        }
     }
     const pixels = new Float32Array(4*count);
     for (let i=0; i<pixels.length; i+=4) pixels.set([...up,ground], i);
@@ -165,39 +306,155 @@ export async function verify(gpu,renderer,camera,up,ground,pose) {
     await draw(2);
     assert.deepEqual(await metrics(), active);
     console.log('PASS smoke-only extinction, freeze and return', active);
+    // Slice 11 ends at six metres. Freeze every medium, then compare the
+    // combined optical path with the product of three independent draws.
+    const [w,h] = PROFILES[profile].near;
+    const sample = async () => probe(pixels.subarray(0,4*w*h));
+    const smoke = await sample();
+    const strength = fog.plume;
+    fog.plume = 0;
+    fog.cloud = 1;
+    fog.setBase(-0.18*fog.thickness);
+    await draw(3);
+    const cloud = await sample();
+    fog.cloud = 0;
+    // At the dry end of the mist model, six metres at unit density
+    // give only 0.000936 optical depth. Make all three signals resolvable.
+    fog.density = 3;
+    await draw(3);
+    const mist = await sample();
+    fog.plume = strength;
+    fog.cloud = 1;
+    await draw(3);
+    const mixed = await sample();
+    await checkTree('mixed');
+    await checkFamilies();
+    await verifyOptics(gpu,renderer,output,read,assert,console);
+    let overlap = 0, worst = 0;
+    for (let i=8;i<mixed.length;i+=12) {
+        if (Math.max(smoke[i],cloud[i],mist[i]) < 0.999) overlap++;
+        worst = Math.max(worst, Math.abs(mixed[i] - smoke[i]*cloud[i]*mist[i]));
+    }
+    console.log('Six metre samples below 0.999', [smoke,cloud,mist].map(x=>x.filter((v,i)=>i%12===8 && v<0.999).length));
+    console.log('Three media at six metres, overlapping rays',overlap,'worst T difference',worst);
+    assert.ok(overlap > 100 && worst < 0.002, 'Incorrect mixed extinction');
     assert.deepEqual(gpu.errors, []);
     assert.ok(quality.every(mae=>mae < 0.02), 'Excessive local transmission error');
+
 
     // Cross the radial join with a constant projected footprint at the
     // cloud centre. Read T before tone mapping, through the real shade pass.
     fog.plume = fog.density = 0;
+    fog.setBase(620);
     fog.cloud = 1;
     fog.coverage = 0.44;
+    async function capture(mode, frames) {
+        fog.debug = mode;
+        await draw(frames);
+        const e = device.createCommandEncoder();
+        e.copyTextureToBuffer({ texture:renderer.picture }, { buffer:read,bytesPerRow:640*8 }, [640,360]);
+        device.queue.submit([e.finish()]);
+        await read.mapAsync(GPUMapMode.READ);
+        const data = new Uint16Array(read.getMappedRange(0,640*360*8));
+        const green = new Float32Array(640*360);
+        for (let i=0;i<green.length;i++) green[i] = half(data[4*i+1]);
+        read.unmap();
+        return green;
+    }
     const means = [], radiance = [];
     for (const h of [28800,29900,30200,30400,30600,30800,31000,31500,32600,38000,40000]) {
         pose(h,-Math.PI/2,0.16,1);
-        camera.fov = 2*Math.atan(950/(h-1900));
+        camera.fov = 2*Math.atan(950/(h-CLOUD_VIEW));
         for (const mode of [1,2]) {
-            fog.debug = mode;
-            await draw(mode === 1 ? 6 : 2);
-            const e = device.createCommandEncoder();
-            e.copyTextureToBuffer({ texture:renderer.picture }, { buffer:read,bytesPerRow:640*8 }, [640,360]);
-            device.queue.submit([e.finish()]);
-            await read.mapAsync(GPUMapMode.READ);
-            const data = new Uint16Array(read.getMappedRange(0,640*360*8));
-            let sum = 0;
-            // Green channel of the linear HDR integral or scalar T.
-            for (let i=1;i<data.length;i+=4) sum+=half(data[i]);
-            (mode === 1 ? means : radiance).push(sum/(640*360));
-            read.unmap();
+            const data = await capture(mode,mode === 1 ? 6 : 2);
+            if (mode === 2 && h === 38000) await verifySky(gpu,renderer,output,read,assert,console);
+            (mode === 1 ? means : radiance).push(data.reduce((sum,x)=>sum+x,0)/data.length);
         }
     }
     const source = radiance.map((x,i)=>x/(1-means[i]));
     console.log('Cloud source across radial join',source.map(x=>x.toFixed(4)).join(' '));
     const jump = Math.max(...source.slice(1).map((x,i)=>Math.abs(x/source[i]-1)));
     console.log('Maximum relative change in cloud source', jump);
-    assert.ok(jump < 0.1, 'Abrupt change in cloud lighting across the radial join');
+    assert.ok(jump < 0.006, 'Abrupt change in cloud lighting across the radial join');
     console.log('Cloud T across radial join',means.map(x=>x.toFixed(4)).join(' '));
-    assert.ok(Math.max(...means) < 0.98 && Math.max(...means)-Math.min(...means) < 0.05, 'Radial join changes cloud coverage');
+    assert.ok(Math.max(...means) < 0.98 && Math.max(...means)-Math.min(...means) < 0.005, 'Radial join changes cloud coverage');
+    // A frozen view bypasses temporal sampling. Follow the real wind and
+    // camera instead, checking both the steady flight and the first frame
+    // after a cut against the instantaneous two-metre reference.
+    camera.fov = Math.PI/3;
+    fog.debug = 0;
+    fog.paused = false;
+    fog.density = 0.86;
+    for (let i=0;i<24;i++) {
+        pose(145,0.36,0.16+i*0.0004,i*0.00025);
+        fog.step(1/60);
+        await draw(1);
+        if (i===15 || i===23) await transmission('moving '+i);
+    }
+    pose(CLOUD_VIEW,-0.02,0.16,1);
+    await draw(1);
+    assert.ok(fog.cut, 'Expected a camera cut');
+    await transmission('cut');
+    await checkTree('cut');
+    assert.ok(quality.every(mae=>mae < 0.02), 'Excessive transmission error in motion');
+    // Compare the same one-metre world cells across a moving window with
+    // the wind frozen. Re-key them from absolute coordinates on the CPU.
+    async function frozenCloud() {
+        const {nodes,layout,side}=tree;
+        const size=side**3*layout.size;
+        const e=device.createCommandEncoder();
+        e.copyBufferToBuffer(nodes,12*size,read,0,size);
+        device.queue.submit([e.finish()]);
+        await read.mapAsync(GPUMapMode.READ);
+        const data=new Uint32Array(read.getMappedRange(0,size));
+        const origin=camera.view().eye.map(x=>2*Math.floor(x/2)-side/2);
+        const result=new Map();
+        for (let i=0; i<side**3; i++) {
+            const x=origin[0]+2*((i>>3)&7)+(i&1);
+            const y=origin[1]+2*((i>>6)&7)+((i>>1)&1);
+            const z=origin[2]+2*((i>>9)&7)+((i>>2)&1);
+            const field=(i*layout.size+layout.fields.water.offset)/4;
+            result.set([x,y,z].join('/'),half(data[field]&65535));
+        }
+        read.unmap();
+        return result;
+    }
+    fog.paused=true;
+    await draw(2);
+    const original=await frozenCloud();
+    pose(CLOUD_VIEW,-0.02,0.18,1.002);
+    await draw(2);
+    let common=0, change=0, total=0;
+    for (const [key,value] of await frozenCloud()) {
+        if (!original.has(key)) continue;
+        change+=Math.abs(value-original.get(key));
+        total+=original.get(key);
+        common++;
+    }
+    console.log('Tree world cells',common,'relative L1',change/total);
+    assert.ok(common>1000 && common<original.size && total>0.01 && change/total<0.01,'Tree is not anchored');
+    await verifyPages(gpu,renderer,pose,draw,output,read,assert,console);
+    fog.density=0;
+    for (const h of [38000,110000,600000,2400000,8000000,11600000,36000000,384400000,1000000000]) {
+        pose(h,-Math.PI/2,0.16,1);
+        camera.fov=h===38000 ? 2*Math.atan(950/(h-CLOUD_VIEW)) : 0.92*Math.min(1,14371000/(h+6371000));
+        const image=await capture(1,5);
+        await verifyShell(gpu,renderer,output,read,assert,console,image,h);
+        if (h>40000) await verifyPrefix(gpu,renderer,output,read,assert,console,h);
+    }
+    camera.fov=1.1;
+    for (const [h,pitch] of [[145,-0.08],[8000,-0.68],[30200,-0.32],[38000,-Math.PI/2]]) {
+        pose(h,pitch,0.16,1);
+        await draw(2);
+        await verifyPrefix(gpu,renderer,output,read,assert,console,h,true);
+    }
+    camera.fov=0.92;
+    // Eclipse edge and the strongest forward peak, just outside the atmosphere.
+    const savedSun=renderer.look.sun;
+    pose(110000,-0.35,0.16,1);
+    renderer.look.sun=up.map((x,k)=>-0.18*x+Math.sqrt(1-0.18**2)*east[k]);
+    await draw(3);
+    await verifyPrefix(gpu,renderer,output,read,assert,console,'dusk');
+    renderer.look.sun=savedSun;
     assert.deepEqual(gpu.errors, []);
 }

@@ -1,4 +1,4 @@
-//! uses field forest stones skin
+//! uses field earth-axis earth forest stones skin
 // WHY: turns a brick's field into splats. Every cell the surface passes through gives one splat, pulled
 // onto the surface. Normal and colour are worked out here, once, and so is the look of the parent at the same
 // spot: a new splat starts out as a piece of its parent and slides from there to itself.
@@ -213,7 +213,7 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) l:
         let end = with_stones(list, sample(base, p), p, job.level);
         let n = normalize(end.field.xyz + vec3f(0.0, 1e-5, 0.0));
         let spot = Spot(corner, p * h);
-        let place_ = place_at(spot, h, land_between(spot, p, job.level), select(end.field.w * h, 0.0, end.on >= 0));
+        let place_ = place_at(spot, h, land_between(spot, p, job.level), select(end.field.w * h, 0.0, end.on >= 0), elevation(spot));
         let bare = bare_of(place_, spot, job.level);
         let own = skin(list, place_, 0u, bare.x, p, n, job.level, end.on);
         var packed = vec2u(pack_normal(n, own.rough), pack_colour(own.colour));
@@ -247,8 +247,25 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) l:
             slide = clamp(slide - there.field.w / max(dot(there.field.xyz, way), 0.35), -SLIDE, SLIDE);
         }
         let splat = chunks[i / CHUNK] * CHUNK + i % CHUNK;
-        place[splat] = pack_place(p / 16.0, slide);
-        look[splat] = vec2u(packed.x, packed.y | pack_bend(bend, elder_bend));
+        var word = pack_place(p/16.0,slide);
+        var shape = pack_bend(bend,elder_bend);
+        if (h>=COARSE_GROUND) {
+            // Project the decoded position towards the zero of the
+            // stored field. Include the error of a pull clamped at a
+            // brick face. Correct the parent slide from that same point.
+            let offset = p-16.0*unpack_place(word);
+            let gap = dot(n,offset)-end.field.w/max(length(end.field.xyz),0.35);
+            let code = round(127.0*sign(gap)*sqrt(min(1.0,4.0*abs(gap))));
+            shape = bitcast<u32>(i32(code))<<24u;
+            let correction = 0.25*(code/127.0)*abs(code/127.0);
+            let way = elder_normal(old,unpack_normal(packed.x));
+            word = pack_place(p/16.0,slide+dot(way,offset-n*correction));
+            // Bound the splat that will actually be drawn, including
+            // corrections which carry its centre across a brick face.
+            p = 16.0*unpack_place(word)+unpack_normal(packed.x)*correction;
+        }
+        place[splat] = word;
+        look[splat] = vec2u(packed.x, packed.y | shape);
         place[elder_from(F) + splat] = old;
         normals[i] = packed.x;
         for (var k = 0u; k < 3u; k++) {

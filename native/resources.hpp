@@ -163,14 +163,24 @@ inline void Graphics::submit(const std::string &capture) {
         else
             VK(status);
     }
+    // A previous pair can still be available until this submission executes
+    // its query reset. WAIT_BIT alone then returns the previous frame again.
+    if (measure || pixels)
+        VK(vkWaitForFences(dev, 1, &slot->done, true, UINT64_MAX));
     if (measure) {
-        uint64_t result[2]{};
-        VK(vkGetQueryPoolResults(dev, queries, 0, 2, sizeof(result), result, sizeof(uint64_t),
+        uint64_t result[maxQueries]{};
+        VK(vkGetQueryPoolResults(dev, queries, 0, 2 + U(markers.size()), sizeof(result), result, sizeof(uint64_t),
                                  VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT));
-        elapsed = double((result[1] - result[0]) & (UINT64_MAX >> (64 - validBits))) * timestampPeriod / 1e6;
+        auto ms = [&](U end, U start) {
+            return double((result[end] - result[start]) & (UINT64_MAX >> (64 - validBits))) * timestampPeriod / 1e6;
+        };
+        elapsed = ms(1, 0);
+        // Wide finishes the opaque hits. Include intervening copies and barriers
+        // with the next pass. The final shade also includes terrain and sky.
+        for (U i = 1; i < markers.size(); ++i)
+            std::cout << "pass " << markers[i] << ' ' << ms(i + 2, i + 1) << '\n';
     }
     if (pixels) {
-        VK(vkWaitForFences(dev, 1, &slot->done, true, UINT64_MAX));
         if (capture == "-") {
             auto output = GetStdHandle(STD_OUTPUT_HANDLE);
             DWORD remaining = DWORD(pixels->size), done = 0;

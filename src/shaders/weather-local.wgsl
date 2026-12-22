@@ -14,21 +14,27 @@ fn globe_land(xz: vec2f, fallback: f32) -> f32 {
 fn local_phase(rel: vec3f, n: vec3f) -> vec3f {
     return F.globe_eye + rel - cross(F.world_drift, n + normalize(F.middle));
 }
-fn planet_media(p: vec3f, footprint: f32) -> vec2f {
+fn linked_media(p: vec3f, footprint: f32, page: u32) -> vec2f {
     let rel = globe_rel(p);
     let n = normalize(rel - F.middle);
-    let air = air_column(n);
+    let air = linked_air(n,page);
     let land = globe_land(p.xz, terrain_datum(air));
     return globe_density(n, local_phase(rel, n), p.y, air, land, footprint,
                          vec2f(F.cloud_density, F.fog_density), false);
 }
+fn planet_media(p: vec3f, footprint: f32) -> vec2f {
+    return linked_media(p,footprint,PAGE_NONE);
+}
 fn planet_water(p: vec3f, footprint: f32, cloud: bool, coarse: bool) -> f32 {
+    return planet_interval(p,0.0,footprint,cloud,coarse);
+}
+fn planet_interval(p: vec3f, span: f32, footprint: f32, cloud: bool, coarse: bool) -> f32 {
     let rel = globe_rel(p);
     let n = normalize(rel - F.middle);
     let air = air_column(n);
     var land = terrain_datum(air);
     if (!cloud || F.cloud_base < 450.0) { land = globe_land(p.xz, land); }
     let rates = select(vec2f(0.0, F.fog_density), vec2f(F.cloud_density, 0.0), cloud);
-    let sigma = globe_density(n, local_phase(rel, n), p.y, air, land, footprint, rates, coarse);
+    let sigma = globe_layers(n, local_phase(rel, n), p.y, span, air, land, footprint, rates, coarse);
     return sigma.x + sigma.y;
 }

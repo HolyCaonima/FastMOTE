@@ -8,12 +8,36 @@ const SUN_POWER = vec3f(3.75, 3.55, 3.25);
 const PI = 3.14159265;
 
 struct Medium { gas : vec3f, dust : f32, lost : vec3f }     // scattered by each, and lost altogether, for each kilometre
-fn medium(high: f32) -> Medium {
-    let h = max(high, 0.0);
-    let gas = vec3f(0.005802, 0.013558, 0.0331) * exp(-h / 8.0);
-    let dust = 0.003996 * exp(-h / 1.2) * F.haze;
-    let ozone = vec3f(0.00065, 0.001881, 0.000085) * max(0.0, 1.0 - abs(h - 25.0) / 15.0);
-    return Medium(gas, dust, gas + dust * 1.11 + ozone);
+fn air_coefficients(molecules: f32, aerosol: f32, band: f32) -> Medium {
+    let gas = vec3f(0.005802,0.013558,0.0331)*molecules;
+    let dust = 0.003996*aerosol*F.haze;
+    let ozone = vec3f(0.00065,0.001881,0.000085)*band;
+    return Medium(gas,dust,gas+dust*1.11+ozone);
+}
+fn ozone_at(h: f32) -> f32 { return max(0.0,1.0-abs(h-25.0)/15.0); }
+
+// Exact average on a linear height interval. Clip each side of the ozone
+// triangle separately. Avoid cancellation on almost horizontal chords.
+fn linear_air(h0: f32, h1: f32) -> Medium {
+    let low = max(0.0,min(h0,h1));
+    let high = max(0.0,max(h0,h1));
+    let dh = high-low;
+    let rate = vec2f(1.0/8.0,1.0/1.2);
+    let x = dh*rate;
+    let weight = select((1.0-exp(-x))/max(x,vec2f(1e-7)),1.0-x*(0.5-x/6.0),x<vec2f(0.01));
+    // The tangent bound can dip below sea level. Integrate the clipped
+    // constant part separately, rather than lifting the entire chord.
+    let above = select(1.0,dh/max(1e-8,abs(h1-h0)),min(h0,h1)<0.0);
+    let fraction = mix(vec2f(1.0),exp(-low*rate)*weight,above);
+    var ozone = 0.0;
+    if (high>10.0 && low<40.0) {
+        let l = max(10.0,low);
+        let r = min(40.0,high);
+        let centre = clamp(25.0,l,r);
+        let area = (centre-l)*(ozone_at(l)+ozone_at(centre))+(r-centre)*(ozone_at(centre)+ozone_at(r));
+        ozone = select(0.5*area/max(dh,1e-6),ozone_at(low),dh<1e-5);
+    }
+    return air_coefficients(fraction.x,fraction.y,above*ozone);
 }
 fn gas_phase(nu: f32) -> f32 { return 3.0 / (16.0 * PI) * (1.0 + nu * nu); }
 fn dust_phase(nu: f32) -> f32 {

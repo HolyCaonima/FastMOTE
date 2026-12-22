@@ -351,7 +351,7 @@ async function start(loading: Loading): Promise<void> {
                 panel.row('Drawn inside', `${renderer.width} x ${renderer.height}`);
                 panel.row('Shown at', `${canvas.width} x ${canvas.height}`);
                 stage.rows(panel);
-                const names = ['choose', 'build', 'charts', 'air', 'weather globe', 'weather relief', 'weather smoke',
+                const names = ['choose', 'build', 'charts', 'air', 'weather globe', 'weather relief', 'weather smoke', 'weather branches', 'weather bounds',
                     'weather light', 'weather diffuse', 'weather shafts', 'weather depth', 'weather slices',
                     'weather scan', 'weather far', 'cut', 'hull', 'splat', 'wide', 'shade', 'filter', 'upscale', 'present'];
                 names.forEach((name, i) => {

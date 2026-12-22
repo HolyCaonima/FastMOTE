@@ -31,7 +31,7 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) i:
     let words = look[id];
     var normal = unpack_normal(words.x);
     let slide = nodes[index].slide;
-    var rel = from_eye(F, page.origin) + page.size * unpack_place(word);
+    var rel = from_eye(F, page.origin) + resolved_place(page,word,words.y,normal);
     if (slide < 1.0) {
         let way = elder_normal(place[elder_from(F) + id], normal);
         rel += way * (unpack_slide(word) * page.spacing * (1.0 - slide));

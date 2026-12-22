@@ -11,7 +11,7 @@ constexpr Setting settings[]{{L"云量", "coverage"},    {L"云底 m", "base"}, 
                              {L"雾密度", "density"},   {L"雾厚 m", "depth"},  {L"云密度", "cloud"},
                              {L"薄烟", "plume"},       {L"风速 m/s", "wind"}, {L"风向 °", "bearing"},
                              {L"多次散射", "scatter"}, {L"光束", "shafts"},   {L"对流", "convection"},
-                             {L"太阳时", "time"}};
+                             {L"太阳时", "time"},     {L"薄烟相函数 g", "smokeG"}};
 struct Window {
     HWND hwnd{};
     HMENU menu = CreateMenu(), params = CreatePopupMenu();
@@ -33,11 +33,13 @@ struct Window {
         add(menu, L"连续降落 (3)", "flight");
         AppendMenu(menu, MF_POPUP, UINT_PTR(views), L"视角");
         add(views, L"轨道\tO", "orbit");
+        add(views, L"远距光程 3.6 万 / 38.44 万 / 100 万公里\tF7", "distant");
         add(views, L"高空交界\tF1", "join");
         add(views, L"云顶\tF2", "deck");
         add(views, L"云中\tF3", "cloud");
         add(views, L"低空\tF4", "mist");
         add(views, L"地面\tF5", "ground");
+        add(views, L"气候虚拟页与介质八叉树剖面\tF6", "section");
         AppendMenu(menu, MF_POPUP, UINT_PTR(weather), L"天气");
         add(weather, L"积云", "preset-cumulus");
         add(weather, L"云海", "preset-inverted");
@@ -105,7 +107,8 @@ struct Window {
         static const std::map<int, std::string> commands{
             {'1', "cycle"},  {'2', "smoke"},   {'3', "flight"},  {'O', "orbit"},   {'R', "reset"},
             {'Z', "lower"},  {'Y', "weather"}, {'Q', "history"}, {'E', "freeze"},  {VK_F1, "join"},
-            {VK_F2, "deck"}, {VK_F3, "cloud"}, {VK_F4, "mist"},  {VK_F5, "ground"}};
+            {VK_F2, "deck"}, {VK_F3, "cloud"}, {VK_F4, "mist"},  {VK_F5, "ground"}, {VK_F6, "section"},
+            {VK_F7, "distant"}};
         switch (m) {
         case WM_CLOSE:
             closed = true;
@@ -223,6 +226,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR command, int) {
     auto has = [&](auto option) { return args.find(option) != args.npos; };
     const bool verify = has(L"--verify");
     const bool film = has(L"--film"), bench = has(L"--benchmark");
+    const bool plumeBench = bench && has(L"--smoke");
     const bool test = verify || has(L"--check") || film || bench;
     std::ofstream log;
     if (test) {
@@ -241,8 +245,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR command, int) {
         win.create(film || bench ? 1920 : test ? 960 : 1440, film || bench ? 1080 : test ? 540 : 810, test);
         Graphics g;
         g.open(win.hwnd, has(L"--validation"));
-        if (bench)
-            g.enableTimer();
+        if (bench) {
+            g.enableTimer(has(L"--passes"));
+            std::cout << "Route " << (plumeBench ? "smoke" : "descent") << std::endl;
+        }
         Script script(g);
         std::string quality = has(L"--ultra") ? "ultra" : has(L"--fast") ? "fast" : "balanced";
         win.title = L"FastMOTE  |  Vulkan  |  " + std::wstring(g.name.begin(), g.name.end()) + L"  |  " +
@@ -293,10 +299,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR command, int) {
                 if (g.extent.width != 1920 || g.extent.height != 1080)
                     throw std::runtime_error("1920 x 1080 client area required");
                 if (i == 0)
-                    event = "orbit";
-                if (i == 90)
+                    event = plumeBench ? "ground" : "orbit";
+                if (plumeBench && i == 45)
+                    event = "smoke";
+                if (!plumeBench && i == 90)
                     event = "flight";
-                if (bench && i >= 90)
+                if (bench && !plumeBench && i >= 90)
                     dt = .1;
                 if (film && i >= 90)
                     capture = "-";
@@ -305,6 +313,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR command, int) {
             } else if (test) {
                 if (i == 45)
                     event = "orbit";
+                if (i == 50 || i == 54)
+                    event = "weather";
+                if (i == 55 || i == 57)
+                    event = "section";
                 if (i == 60)
                     event = "join";
                 if (i == 85)
@@ -315,11 +327,18 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR command, int) {
                     event = "smoke";
                 if (i == 230)
                     event = "freeze";
+                if (i == 231)
+                    event = "section";
                 if (i == 233)
                     event = "reset";
                 if (i == 235)
                     event = "flight";
-                if (i == 44 || i == 59 || i == 84 || i == 104 || i == 159 || i == 229 || i == 239)
+                if (i == 240 || i == 252 || i == 264)
+                    event = "distant";
+                if (i == 276)
+                    event = "orbit";
+                if (i == 44 || i == 53 || i == 56 || i == 59 || i == 84 || i == 104 || i == 159 || i == 229 ||
+                    i == 232 || i == 239 || i == 251 || i == 263 || i == 275 || i == 287)
                     capture = "vk-" + std::to_string(i) + ".bmp";
             }
             auto status = script.frame(dt, event, win.held, win.dx, win.dy, win.wheel);
@@ -332,7 +351,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR command, int) {
             if (i % 8 == 0 || !event.empty())
                 win.update(status);
             ++i;
-            if (test && i >= (film ? 990 : bench ? 330 : 240))
+            if (test && i >= (film ? 990 : bench ? 330 : 288))
                 break;
         }
         VK(vkDeviceWaitIdle(g.dev));

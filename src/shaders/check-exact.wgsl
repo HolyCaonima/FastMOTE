@@ -1,4 +1,4 @@
-//! uses field forest stones skin light march
+//! uses field earth-axis earth forest stones skin light march
 // WHY: for `npm run check` only, never for the screen: a picture of the ground worked out another way, one
 // ray a pixel, so the checks can tell whether the splats leave holes or put anything in the wrong place.
 
@@ -67,7 +67,7 @@ fn main(@builtin(global_invocation_id) place: vec3u) {
             let h = leaf.edge / 16.0;
             let q = (p - leaf.low) / h;
             let spot = Spot(corner_of(leaf.at, leaf.level), q * h);
-            let place = place_at(spot, h, land_at(spot), exact(leaf, p).w * h);
+            let place = place_at(spot, h, land_at(spot), exact(leaf, p).w * h, elevation(spot));
             let bare = bare_of(place, spot, leaf.level);
             let s = skin(slot - 1u, place, 0u, bare.x, q, hit.n, leaf.level, stone_on(slot - 1u, q, leaf.level));
             colour = s.colour;

@@ -20,12 +20,33 @@ fn pass_through(@builtin(global_invocation_id) id: vec3u) {
     let d = least + x.x * (rho + all_ - least);
     let mu = clamp(select((all_ * all_ - rho * rho - d * d) / (2.0 * (SEA + high) * d), 1.0, d < 1e-5), -1.0, 1.0);
     var lost = vec3f(0.0);
-    var last = 0.0;
-    for (var i = 0u; i < 60u; i++) {
-        let s = f32(i + 1u) / 60.0;
-        let next = d * s * s;
-        lost += medium(height_after(high, mu, 0.5 * (last + next))).lost * (next - last);
-        last = next;
+    // Secant and midpoint tangent bracket the two exponentials. For
+    // ozone use its slope bound times the greatest height gap. Halve
+    // intervals using a dyadic cursor so the ray needs no private stack.
+    var start = 0u;
+    var width = 4096u;
+    var h0 = high;
+    while (start<4096u) {
+        let end = start+width;
+        let step = d*(f32(width)/4096.0);
+        let t = d*((f32(start)+0.5*f32(width))/4096.0);
+        let h1 = height_after(high,mu,d*(f32(end)/4096.0));
+        let hm = height_after(high,mu,t);
+        let r = 0.5*step*((SEA+high)*mu+t)/(SEA+hm);
+        let floor_ = vec2f(hm-r,hm+r);
+        let lower = linear_air(h0,h1);
+        let upper = linear_air(floor_.x,floor_.y);
+        let diff = max(0.0,upper.gas.z-lower.gas.z)+1.11*max(0.0,upper.dust-lower.dust);
+        let gap = max(h0-floor_.x,h1-floor_.y);
+        let ozone = select(0.0,0.001881*min(1.0,max(0.0,gap)/15.0),max(h0,h1)>10.0 && min(floor_.x,floor_.y)<40.0);
+        if (width>1u && d*(diff+ozone)>0.0008) {
+            width >>= 1u;
+            continue;
+        }
+        lost += mix(lower.lost,upper.lost,2.0/3.0)*step;
+        h0 = h1;
+        start = end;
+        width = min(4096u-start,min(width*2u,start & (0u-start)));
     }
     textureStore(out, id.xy, vec4f(exp(-lost), 1.0));
 }
@@ -55,7 +76,7 @@ fn scatter_again(@builtin(global_invocation_id) id: vec3u) {
             let next = end * s * s;
             let t = 0.5 * (last + next);
             let h = height_after(high, d.y, t);
-            let m = medium(h);
+            let m = linear_air(height_after(high,d.y,last),height_after(high,d.y,next));
             let sun_here = ((SEA + high) * sun_mu + t * dot(d, sun)) / (SEA + h);
             let l = exp(-m.lost * (next - last));
             let part = left * (m.gas + m.dust) * (1.0 - l) / max(m.lost, vec3f(1e-7));

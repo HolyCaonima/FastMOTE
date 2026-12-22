@@ -6,9 +6,11 @@ import type { View, Vec3 } from '../camera.ts';
 import type { Air } from './air.ts';
 import type { Gpu } from './device.ts';
 import type { Records } from './layout.ts';
-import { emptyWorld } from './planet-weather.ts';
+import { COMMON } from './programs.ts';
+import { pageDirectory } from './weather-pages.ts';
 import { PROFILES, weatherPasses, type Quality, type Receivers, type Shadows } from './weather-passes.ts';
 
+const EARTH_CEILING = Number(/const EARTH_CEILING\s*=\s*([\d.]+)/.exec(COMMON)![1]);
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const unit = (a: Vec3): Vec3 => { const d = Math.hypot(...a) || 1; return [a[0] / d, a[1] / d, a[2] / d]; };
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
@@ -24,6 +26,7 @@ export class Fog {
     enabled = false;
     density = 0.92;
     plume = 0;
+    smokeG = 0.35;
     vent?: [number, number];
     depth = 135;
     lift = 0;
@@ -42,10 +45,12 @@ export class Fog {
     private raisedBase = this.base;
     private transitioning = false;
     debug = 0;
+    section = false;
     datum = 0;
     direction: Vec3 = [1, 0, 0];
     readonly quality: Quality;
-    private north: Vec3 = [0, 0, 1];
+    /** Geographic north at the landing site, also the top of the orbit view. */
+    north: Vec3 = [0, 0, 1];
     private travel = 0;
     private cross = 0;
     private seconds = 0;
@@ -59,6 +64,7 @@ export class Fog {
     private smokeTime = 0;
     private smokePending = 0;
     private smokeStep = 0;
+    private pageDrift: Vec3 = [0,0,0];
     private planet = false;
     private lightAnchor?: Vec3;
     private active = false;
@@ -87,12 +93,17 @@ export class Fog {
             magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear',
             addressModeU: 'repeat', addressModeV: 'repeat', addressModeW: 'repeat',
         });
-        this.inputs = { near: none, far: [none], optical: none, repeat, shafts: none, grain: none, world: emptyWorld(gpu) };
+        this.inputs = { near: none, far: [none], optical: none, repeat, shafts: none, grain: none, world: none, directory: pageDirectory(gpu) };
     }
 
     get bindings(): Receivers { return this.inputs; }
+    get localWeather(): boolean { return this.active; }
     get index(): number { return this.current; }
     get bytes(): number { return this.passes?.bytes ?? 0; }
+
+    inspect(encoder: GPUCommandEncoder, image: GPUTexture): void {
+        if (this.section && this.planet) this.passes?.tree?.inspect(encoder, image);
+    }
 
     orient(reference: Vec3): void {
         const up = unit(reference);
@@ -104,7 +115,7 @@ export class Fog {
         if (!this.passes) throw new Error('Load weather before checking it');
         const { reference } = await import('../check/weather-reference.ts');
         return reference(this.gpu, frame, this.passes.grain, this.inputs.repeat, depth, stride, this.passes.field,
-            this.inputs.world, seen ?? this.passes.noHits);
+            this.passes.referenceWorld, seen ?? this.passes.noHits);
     }
 
     async load(frame: GPUBuffer, air: Air, shadows: Shadows, planet = false): Promise<void> {
@@ -176,7 +187,7 @@ export class Fog {
         const plume = Math.max(0, this.plume);
         const live = use && fog + cloud + plume > 0;
         this.planet = live && !flat;
-        const limit = Math.max(this.lift + this.depth + 10500, this.base + this.thickness + 2300);
+        const limit = Math.max(this.lift + this.depth + 10500, this.base + this.thickness + EARTH_CEILING);
         this.active = live && y < (flat ? highest : limit) + 28672;
         r.set('planet', +this.planet);
         r.set('land_limit', limit);
@@ -190,6 +201,7 @@ export class Fog {
             this.frozenView = '';
             return;
         }
+        this.advance = this.seed ? -1 : this.pending >= 0.125 ? Math.min(0.5, this.pending) : 0;
         const up: Vec3 = flat ? [0, 1, 0] : unit(view.eye);
         // The wind axis stays fixed in space even while the view crosses a pole.
         const tangent = cross([0, -1, 0], up);
@@ -200,6 +212,8 @@ export class Fog {
             const displacement = rot(this.travel, this.cross);
             const drift = cross(displacement, up);
             const angle = this.bearing * Math.PI / 180;
+            if (this.advance !== 0) this.pageDrift = displacement;
+            r.set('page_drift', this.pageDrift);
             r.set('world_drift', displacement);
             r.set('globe_eye', delta(view.eye, drift).map(x => x % 65536));
             const spin = rot(this.wind * Math.cos(angle), this.wind * Math.sin(angle));
@@ -230,7 +244,6 @@ export class Fog {
         r.set('wind_axis', [Math.cos(wind), Math.sin(wind)]);
         r.set('weather_time', this.seconds);
         r.set('has_relief', flat ? 1 : 0);
-        this.advance = this.seed ? -1 : this.pending >= 0.125 ? Math.min(0.5, this.pending) : 0;
         r.set('climate_step', this.advance);
         // Changes are expressed in units of the smallest visible change for the
         // deep light map. Accumulate against the last rebuild, not the last frame.
@@ -265,6 +278,7 @@ export class Fog {
         r.set('convection', this.convection);
         r.set('weather_step', PROFILES[this.quality].step);
         r.set('weather_debug', this.debug);
+        r.set('smoke_g', Math.max(-0.9, Math.min(0.9, this.smokeG)));
 
         if (!this.active) {
             this.past = undefined;
@@ -327,12 +341,14 @@ export class Fog {
             this.seed = false;
             this.pending = 0;
         }
+        if (this.planet) this.passes?.tree?.pages.update(encoder, named, this.advance !== 0);
         if (this.active && this.planet) this.passes?.globe?.relief(encoder, named('weather relief'));
         if (this.active && this.smokeStep !== 0) {
             this.passes?.smoke?.step(encoder, named('weather smoke'));
             this.freshSmoke = false;
             this.smokePending = 0;
         }
+        if (this.active && this.planet) this.passes?.tree?.build(encoder, named);
         if (this.active && this.refresh) this.passes?.light(encoder, named);
     }
 

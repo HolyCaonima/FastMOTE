@@ -78,6 +78,7 @@ export function retired(index) {
     for (const done of pending[index].splice(0)) done();
 }
 export const device = {
+    uploadEarth: (terrain, climate) => vk('earth',terrain.ref,climate.ref),
     queue: {
         writeBuffer(buffer, offset, data) {
             vk('write',buffer.ref,offset,data.buffer ?? data,data.byteOffset ?? 0,data.byteLength);
