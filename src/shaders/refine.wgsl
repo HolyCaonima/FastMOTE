@@ -1,4 +1,4 @@
-//! uses field earth-axis earth forest stones
+//! uses field earth-axis earth terrain-tiles survey forest stones
 // WHY: makes a brick's field from its parent's. Cubic B-spline refinement is exact: without the detail
 // the child holds the very same surface, which is why no seam or step can open between two levels.
 
@@ -13,7 +13,7 @@ override FOR_SPLITS : bool = false;
 var<workgroup> corners : array<vec3f, 8>;
 var<workgroup> kinds : array<vec4f, 8>;        // of the rock, and its long folds: only where ledges are cut
 var<workgroup> made : array<f32, 256>;         // the weights, for the even points to write in pairs
-const RELIEF_SMOOTH = 10u;      // a brick is 4 km wide, the shortest wave 33
+const RELIEF_SMOOTH = 11u;
 const FOLD_BITS = ROOT_BITS + 6u;       // as in emit.wgsl
 const ROCK_SMOOTH = 22u;        // a brick is a metre wide, the shortest wave 8
 
@@ -26,7 +26,7 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) l:
     if (job.level >= RELIEF_SMOOTH && l < 8u) {
         let spot = Spot(corner_of(job.at + vec3i(vec3u(l & 1u, (l >> 1u) & 1u, l >> 2u)), job.level), vec3f(0.0));
         let relief = relief_at(spot);
-        corners[l] = vec3f(relief, 0.0, elevation(spot));
+        corners[l] = vec3f(relief, 0.0, surface_height(spot));
         if (job.level >= ROCK_SMOOTH) { corners[l].y = rockiness(spot, relief); }
         if (ledge_level(job.level) >= 0) { kinds[l] = vec4f(rock_kind(spot), folds(spot, FOLD_BITS - job.level, 99u)); }
     }
@@ -78,20 +78,35 @@ fn weight(index: u32, list: u32, job: Job) -> f32 {
             land = mix(mix(mix(corners[0], corners[1], f.x), mix(corners[2], corners[3], f.x), f.y),
                 mix(mix(corners[4], corners[5], f.x), mix(corners[6], corners[7], f.x), f.y), f.z);
         }
+        value = sum * 2.0;
+        var unresolved = 1.0;
         if (job.level < ROCK_SMOOTH) {      // a cell is a whole number of steps here
             let spot = Spot(corner_of(job.at, job.level) + i * (1 << (ROOT_BITS - 4u - job.level)), vec3f(0.0));
-            if (job.level >= LIFTED && job.level < RELIEF_SMOOTH) {
-                land.z = elevation(spot);
-                if (job.level > 8u) { land.x = relief_at(spot); }
+            let h = cell_size(job.level);
+            if (job.level == LIFTED) { value -= max(0.0,elevation(spot))/h; }
+            if (job.level > LIFTED && job.level <= SURVEY_LAST) {
+                let delta = survey_offset(spot);
+                let weight = survey_weight(delta);
+                let use_grid = select(weight,1.0,job.level <= 11u);
+                if (use_grid > 0.0) {
+                    // Correct the inherited coefficient, never add the same
+                    // height twice. Limit the change to the parent's band.
+                    let target_m = max(0.0,surveyed(spot,delta,weight,job.level));
+                    let residual = (altitude(spot)-target_m)/h-value;
+                    value += use_grid * clamp(residual,-1.2,1.2);
+                }
+                unresolved = 1.0-use_grid;
             }
-            if (job.level >= 14u) { land.y = rockiness(spot, land.x); } else { high = altitude(spot) - sum * 2.0 * cell_size(job.level); }
+            if (job.level >= 14u) { land.y = rockiness(spot, land.x); }
+            else if (job.level > 10u) { high = altitude(spot) - value * h; }
+            // A level 15 wave spans 64 m, still resolved by the local survey.
+            if (job.level == 15u) { unresolved = 1.0-survey_weight(survey_offset(spot)); }
         }
         // Far from the surface no detail will ever matter.
         let near_ = abs(sum) < 4.0 || job.level < 14u;
-        value = sum * 2.0;
         let dry = smoothstep(0.0, 80.0, land.z);
-        if (near_ && dry > 0.0 && job.level > 8u) {
-            value += dry * detail(job.level, job.at, i, steepness(job.level, land.x, land.y, high));
+        if (near_ && dry > 0.0 && job.level > 11u && unresolved > 0.0) {
+            value += unresolved * dry * detail(job.level, job.at, i, steepness(job.level, land.x, land.y, high));
         }
         let k = ledge_level(job.level);
         if (k >= 0 && near_ && dry > 0.0) {
@@ -114,7 +129,6 @@ fn weight(index: u32, list: u32, job: Job) -> f32 {
                 value -= dry * ledge(spot, altitude(spot) - value * cell_size(job.level), bent, kind.xyz, u32(k)) * mix(0.15, 1.0, land.x) * apart;
             }
         }
-        if (job.level == LIFTED) { value -= max(0.0, land.z) / cell_size(LIFTED); }
         // The stones that have grown large enough become ground.
         for (var k = 0u; k < lists[list].near; k++) {
             let s = lists[list].stones[k];

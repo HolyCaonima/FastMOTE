@@ -35,12 +35,14 @@ reads resource 106. The optional page fetches the identical static file.
 
 ## From measurements to optics
 
-At level 6, the terrain subtracts the non-negative DEM height from the distance
-field once, on a 4096 m lattice. Children inherit it by spline refinement.
-The geological fine detail, albedo and loose stones are procedural. Negative
-samples retain bathymetry for tinting the sea surface. This sign test also
-floods inland depressions below sea level. There is no water dynamics or tidal model.
-Mesh detail and local slopes cannot be interpreted as survey data.
+At level 6, the terrain subtracts the non-negative seed height from the
+distance field on a 4096 m lattice. During spline refinement each child
+corrects the inherited field towards [surveys read from disk](terrain.md)
+through level 11 on the global grid and level 14 near the landing. The
+polar caps blend back to the embedded seed. Geological fine detail,
+albedo and loose stones are procedural. The seed retains bathymetry for
+tinting the sea surface. The land sign test also floods inland depressions
+below sea level. There is no water dynamics or tidal model.
 
 [Weather initialisation](../src/shaders/weather-world.wgsl) resamples the grids
 onto the six persistent 384 × 384 faces. The optical tree reads that state through

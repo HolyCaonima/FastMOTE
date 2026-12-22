@@ -168,6 +168,10 @@ async function ground(gpu: Gpu, renderer: Renderer, camera: Camera): Promise<Sta
             { label: 'Blend splats', key: 'J', state: () => look.filter, act: () => { look.filter = !look.filter; } },
             { label: 'Walk', key: 'F', state: () => camera.walking, act: () => walk(!camera.walking) },
             { label: 'Place smoke nearby', key: '2', act: () => fog.ignite(camera.view()) },
+            { label: 'Overlapping smoke', key: '4', state: () => fog.showPuffs, act: () => {
+                fog.showPuffs = !fog.showPuffs;
+                if (fog.showPuffs && (!fog.plume || !fog.enabled)) fog.ignite(camera.view());
+            } },
             { label: 'Orbit to ground', key: '3', act: fly, state: () => flight >= 0 },
             { label: 'Go to orbit', key: 'O', act: orbit },
         ],
@@ -352,7 +356,7 @@ async function start(loading: Loading): Promise<void> {
                 panel.row('Shown at', `${canvas.width} x ${canvas.height}`);
                 stage.rows(panel);
                 const names = ['choose', 'build', 'charts', 'air', 'weather globe', 'weather relief', 'weather smoke', 'weather branches', 'weather bounds',
-                    'weather light', 'weather diffuse', 'weather shafts', 'weather depth', 'weather slices',
+                    'weather beam', 'weather light', 'weather diffuse', 'weather exchange', 'weather shafts', 'weather depth', 'weather slices',
                     'weather scan', 'weather far', 'cut', 'hull', 'splat', 'wide', 'shade', 'filter', 'upscale', 'present'];
                 names.forEach((name, i) => {
                     const t = renderer.timer.mean.get(name);

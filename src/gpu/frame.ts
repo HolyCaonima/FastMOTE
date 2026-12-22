@@ -134,7 +134,7 @@ export class Renderer {
     watch = true;
     /** Where to look for the ground, and who hears the 25 heights and 39 probes found: see feet.wgsl. */
     feet: Feet | null = null;
-    onFeet: ((from: Feet, heights: Float32Array, probes: Float32Array) => void) | null = null;
+    onFeet: ((from: Feet, heights: Float32Array, probes: Float32Array, centreCell: number) => void) | null = null;
     /** Where the eye is about to be and to look. Without it the ground is chosen for where it is. */
     soon: { eye: Vec3; ahead: Vec3 } | null = null;
     /** The eye moves or turns, or did a moment ago. While it is still, detail must not go back and forth. */
@@ -389,6 +389,7 @@ export class Renderer {
         // never made. So it is made for the pixels shown, and each frame samples it at other places. Frames that are not
         // shown ask for the same, or the ground would change between them.
         const finer = this.look.upscale ? Math.max(1, this.shownHeight / height) ** Math.min(1, Math.max(0, this.look.shownDetail)) : 1;
+        scene.stream?.(view, this.soon);
         this.write(view, scene, upscale ? this.upscaler.shift() : [0, 0], finer);
 
         const encoder = device.createCommandEncoder({ label: 'frame' });
@@ -523,7 +524,8 @@ export class Renderer {
             this.meter = { gaps: w[WORK_BYTES / 4]!, open: w[WORK_BYTES / 4 + 1]! };
             if (feet) {
                 const all = new Float32Array(copy, WORK_BYTES + METER_BYTES, HEIGHTS);
-                this.onFeet?.(feet, Float32Array.from({ length: RAYS }, (_, i) => all[i * 4]!), all.slice(RAYS * 4));
+                const centreCell = all[Math.floor(RAYS / 2) * 4 + 1]!;
+                this.onFeet?.(feet, Float32Array.from({ length: RAYS }, (_, i) => all[i * 4]!), all.slice(RAYS * 4), centreCell);
             }
             if (pops) {
                 const first = (WORK_BYTES + METER_BYTES) / 4 + HEIGHTS;

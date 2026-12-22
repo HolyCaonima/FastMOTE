@@ -1,6 +1,6 @@
 /** The corrected volume is always the one sampled by the prefix integral. */
 import type { Gpu } from './device.ts';
-import { bind, computeProgram } from './programs.ts';
+import { bind, COMMON, computeProgram } from './programs.ts';
 
 export async function makeSmoke(gpu: Gpu, frame: GPUBuffer, terrain: GPUTextureView, grain: GPUTextureView,
     linear: GPUSampler, repeat: GPUSampler, n: number, detail: GPUTextureView) {
@@ -23,14 +23,15 @@ export async function makeSmoke(gpu: Gpu, frame: GPUBuffer, terrain: GPUTextureV
     });
     const project = bind(gpu, pipelines[3]!, null, advected, null, null, null, null, view, a, null, occupied);
     // Recompile only when the state changes. The last vertex closes the
-    // domain. Each occupancy word covers a whole column of eight-cell blocks.
+    // domain. Each occupancy word covers up to 32 blocks in z.
     const cells = 2*n;
     const width = cells+1;
     const soot = gpu.device.createTexture({
         label: 'plume coefficients', size: [width,width,width], dimension: '3d', format: 'r16float',
         usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING,
     }).createView();
-    const blocks = gpu.device.createBuffer({label: 'plume support', size: 4*(cells/8)**2,
+    const side = cells / Number(/const SOOT_BLOCK = (\d+)u/.exec(COMMON)![1]);
+    const blocks = gpu.device.createBuffer({label: 'plume support', size: 4*side**2*Math.ceil(side/32),
         usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST});
     const compile = await computeProgram(gpu, 'weather-soot');
     const field = bind(gpu, compile, frame, view, linear, detail, repeat, soot, blocks);

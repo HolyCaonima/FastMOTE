@@ -8,7 +8,7 @@ import { Governor } from '../gpu/governor.ts';
 import { DEFAULT_LOOK, Renderer, type Pops } from '../gpu/frame.ts';
 import { Records, structLayout } from '../gpu/layout.ts';
 import { COMMON, bind, computeProgram, shaderText } from '../gpu/programs.ts';
-import { earthGrid, earthGroup } from '../gpu/earth.ts';
+import { terrainGrid } from '../gpu/terrain.ts';
 import { lightChecks } from './light.ts';
 import { upscaleChecks } from './upscale.ts';
 import { PAGE_SPLATS, buildMarbles, marbleField, type MarbleSpec, type Marbles } from '../scene/marbles.ts';
@@ -648,7 +648,7 @@ async function openRays(gpu: Gpu): Promise<Rays> {
  * splats, and says for each node where its field went (from 1; 0 for none).
  */
 async function remake(gpu: Gpu, renderer: Renderer, ground: Ground): Promise<GPUBuffer> {
-    const earth = await earthGrid(gpu);
+    const terrain = await terrainGrid(gpu);
     const r = byRay ??= await openRays(gpu);
     const { device } = gpu;
     const { nodes, field } = ground.ground!;
@@ -668,8 +668,8 @@ async function remake(gpu: Gpu, renderer: Renderer, ground: Ground): Promise<GPU
     const hanging = device.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
     for (let part = 0; part * PART * LIST_BYTES < r.lists.size; part++) {
         const lists = { buffer: r.lists, offset: part * PART * LIST_BYTES };
-        run(r.gather, earthGroup(gpu, r.gather, earth, lists, nodes, field, renderer.uniform), null, part * 24);
-        run(r.refine, earthGroup(gpu, r.refine, earth, lists, field, null, null, r.fresh), null, part * 24 + 12);
+        run(r.gather, terrain.group(r.gather, lists, nodes, field, renderer.uniform), null, part * 24);
+        run(r.refine, terrain.group(r.refine, lists, field, null, null, r.fresh), null, part * 24 + 12);
         run(r.missed, bind(gpu, r.missed, lists, ground.pages, r.fresh, null, tally), null, part * 24);
         const count_ = liftStones ? r.lifted : r.hanging;
         run(count_, bind(gpu, count_, lists, null, r.fresh, null, null, null, hanging), null, part * 24);
@@ -717,7 +717,7 @@ async function byRays(gpu: Gpu, renderer: Renderer, ground: Ground): Promise<See
     const target = device.createTexture({ size: [width, height], format: 'rgba16float', usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_SRC });
     // In strips: one long pass would hold up the whole computer.
     const top = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    const group = earthGroup(gpu, r.rays, await earthGrid(gpu), renderer.uniform, nodes, field, target.createView(), slots, r.fresh, r.lists, top);
+    const group = (await terrainGrid(gpu)).group(r.rays, renderer.uniform, nodes, field, target.createView(), slots, r.fresh, r.lists, top);
     const rows = Math.ceil(height / 8), strip = Math.max(1, Math.floor(100_000 / (width * 8)));
     for (let y = 0; y < rows; y += strip) {
         device.queue.writeBuffer(top, 0, new Uint32Array([y * 8, 0, 0, 0]));

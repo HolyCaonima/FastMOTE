@@ -3,7 +3,7 @@
  * makes and lets go of bricks. The processor takes no part in the choice: it only starts the passes.
  */
 import { NoGpu, type Gpu } from '../gpu/device.ts';
-import { earthGrid, earthGroup } from '../gpu/earth.ts';
+import { terrainGrid } from '../gpu/terrain.ts';
 import { structLayout } from '../gpu/layout.ts';
 import { COMMON, bind, computeProgram, shaderText } from '../gpu/programs.ts';
 import type { Scene } from '../scene/scene.ts';
@@ -58,6 +58,7 @@ export interface Ground extends Scene {
     stats: Stats;
     readonly bytes: number;
     readonly room: Room;
+    readonly streaming: Awaited<ReturnType<typeof terrainGrid>>['stats'];
 }
 
 export async function buildGround(gpu: Gpu, room: Room = roomOf(Math.min(ROOM_SHARE, largestRoom(gpu.device.limits)))): Promise<Ground> {
@@ -67,8 +68,8 @@ export async function buildGround(gpu: Gpu, room: Room = roomOf(Math.min(ROOM_SH
     const splats = chunks * CHUNK;
     const stones = shaderText('stones');
     const size = (file: string, name: string): number => structLayout(file === 'common' ? COMMON : shaderText(file), name).size;
-    const earth = await earthGrid(gpu);
-    let bytes = earth.bytes;
+    const terrain = await terrainGrid(gpu);
+    let bytes = terrain.bytes;
     const own = (label: string, length: number, usage = 0): GPUBuffer => {
         bytes += length;
         return device.createBuffer({ label, size: length, usage: GPUBufferUsage.STORAGE | usage });
@@ -107,9 +108,9 @@ export async function buildGround(gpu: Gpu, room: Room = roomOf(Math.min(ROOM_SH
     const constants = { FAMILIES: families, FIELDS: fields, CHUNKS: chunks, MOST_KIDS: MOST_FAMILIES * 8 };
     const shared = device.createBindGroupLayout({
         label: 'choose',
-        entries: Array.from({ length: 9 }, (_, binding) => ({
+        entries: [...Array.from({ length: 9 }, (_, binding) => ({
             binding, visibility: GPUShaderStage.COMPUTE, buffer: { type: binding === 0 ? 'uniform' as const : 'storage' as const },
-        })),
+        })), { binding:12, visibility:GPUShaderStage.COMPUTE, buffer:{type:'uniform' as const} }],
     });
     const layout = device.createPipelineLayout({ label: 'choose', bindGroupLayouts: [shared] });
     const step = (entry: string): Promise<GPUComputePipeline> => computeProgram(gpu, 'choose', { entry, constants, layout });
@@ -126,6 +127,7 @@ export async function buildGround(gpu: Gpu, room: Room = roomOf(Math.min(ROOM_SH
     const wide = Math.ceil(nodeCount / 64);
 
     const ground: Ground = {
+        stream: terrain.update, streaming: terrain.stats,
         pageCount: nodeCount, unit: STEP, splatCount: splats, chunkCount: chunks, room, bytes,
         pages: b.pages, place: b.place, look: b.look, table: b.table,
         ground: { nodes: b.nodes, field: b.field },
@@ -134,14 +136,17 @@ export async function buildGround(gpu: Gpu, room: Room = roomOf(Math.min(ROOM_SH
             groups = {
                 choose: device.createBindGroup({
                     layout: shared,
-                    entries: [desk.uniform, b.nodes, b.plans, b.control, b.pages, b.table, b.lists, b.skyline, desk.sight]
-                        .map((buffer, binding) => ({ binding, resource: { buffer } })),
+                    entries: [
+                        ...[desk.uniform, b.nodes, b.plans, b.control, b.pages, b.table, b.lists, b.skyline, desk.sight]
+                            .map((buffer, binding) => ({ binding, resource: { buffer } })),
+                        { binding: 12, resource: { buffer: terrain.directory } },
+                    ],
                 }),
-                gather: earthGroup(gpu, gather, earth, b.lists, b.nodes, b.field, desk.uniform),
-                gatherSplits: earthGroup(gpu, gatherSplits, earth, b.lists, b.nodes, b.field, desk.uniform),
-                splits: earthGroup(gpu, refineSplits, earth, b.lists, b.field),
-                kids: earthGroup(gpu, refine, earth, b.lists, b.field),
-                emit: earthGroup(gpu, emit, earth, b.lists, b.field, b.pages, b.place, b.look, b.table, b.nodes, b.control, desk.uniform),
+                gather: terrain.group(gather, b.lists, b.nodes, b.field, desk.uniform),
+                gatherSplits: terrain.group(gatherSplits, b.lists, b.nodes, b.field, desk.uniform),
+                splits: terrain.group(refineSplits, b.lists, b.field),
+                kids: terrain.group(refine, b.lists, b.field),
+                emit: terrain.group(emit, b.lists, b.field, b.pages, b.place, b.look, b.table, b.nodes, b.control, desk.uniform),
             };
             return {
                 program: show,

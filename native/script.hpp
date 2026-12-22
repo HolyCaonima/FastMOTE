@@ -1,5 +1,6 @@
 #pragma once
 #include "resources.hpp"
+#include "terrain.hpp"
 #include "pipeline.hpp"
 #include <quickjs.h>
 
@@ -21,6 +22,7 @@ static VkFormat formatOf(const std::string &s) {
                                                        {"rgba8unorm", VK_FORMAT_R8G8B8A8_UNORM},
                                                        {"rgba16float", VK_FORMAT_R16G16B16A16_SFLOAT},
                                                        {"r16float", VK_FORMAT_R16_SFLOAT},
+                                                       {"rg8unorm", VK_FORMAT_R8G8_UNORM},
                                                        {"rg16float", VK_FORMAT_R16G16_SFLOAT},
                                                        {"rg32float", VK_FORMAT_R32G32_SFLOAT},
                                                        {"rg32uint", VK_FORMAT_R32G32_UINT},
@@ -71,6 +73,13 @@ static JSValue nativeCall(JSContext *c, JSValueConst, int argc, JSValueConst *ar
             g.submit();
             VK(vkQueueWaitIdle(g.queue));
             g.begin(false);
+        } else if (op == "terrain") {
+            const bool change = !JS_IsNull(arg(2));
+            size_t bytes = 0;
+            auto orders = change ? JS_GetArrayBuffer(c, &bytes, arg(2)) : nullptr;
+            if (bytes % 8 || (bytes && !orders)) throw std::runtime_error("Invalid terrain jobs");
+            auto tags = terrain::pump(g, obj(1), reinterpret_cast<const U *>(orders), bytes/8, change);
+            return JS_NewArrayBufferCopy(c, reinterpret_cast<const uint8_t *>(tags.data()), tags.size()*4);
         } else if (op == "earth") {
             // The executable owns the same packaged grids as the page. The
             // command buffer holds the staging copy until its fence signals.

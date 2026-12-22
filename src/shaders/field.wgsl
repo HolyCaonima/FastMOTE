@@ -103,10 +103,7 @@ fn noise_in(s: Spot, bits: u32, seed: u32) -> f32 {
     return noise((s.at >> vec3u(bits)) + vec3i(whole), f - whole, seed);
 }
 
-// Modulation of local rock and soil. The continental shape comes from the DEM.
-fn relief_at(s: Spot) -> f32 {
-    return smoothstep(0.02, 0.40, noise_in(s, 27u, 11u) + 0.5 * noise_in(s, 25u, 12u) + 0.35 * noise_in(s, 23u, 15u) + 0.04);
-}
+// Soil colour remains procedural. Measured slopes are in survey.wgsl.
 fn arid_at(s: Spot) -> f32 {
     let belt = (abs(normalize(metres(s)).y) - 0.40) / 0.22;
     return smoothstep(0.0, 0.3, noise_in(s, 28u, 13u) + 0.5 * noise_in(s, 24u, 14u) + 0.35 * exp(-belt * belt) - 0.12);
@@ -124,13 +121,13 @@ fn base_height(p: vec3f) -> f32 { return length(p) - RADIUS; }
 // Add unresolved relief below the DEM lattice. Valleys fill up and are smooth.
 fn steepness(level: u32, relief: f32, rock: f32, high: f32) -> vec2f {
     if (level >= 14u) { return vec2f(mix(0.034, 0.088, rock), 0.75 * rock); }
-    if (level <= 8u) { return vec2f(0.0); }
+    if (level <= 11u) { return vec2f(0.0); }
     let e = f32(level);
     let mountain = 0.165 * clamp((high - 100.0) / 1900.0, 0.25, 1.5);
     let plain = max(0.0030, 0.042 * exp2(-0.36 * (14.0 - e)));
     return vec2f(mix(plain, mountain, relief) * smoothstep(8.0, 12.0, e), 0.75 * relief);
 }
-// Inject the DEM once. Descendants inherit it through B-spline refinement.
+// Coarse datum. Measured corrections follow at finer levels.
 const LIFTED = 6u;              // cells of 4096 m
 
 fn octave(n: f32, steep: vec2f) -> f32 {
@@ -287,7 +284,6 @@ fn ledge(s: Spot, high: f32, bent: f32, kind: vec3f, k: u32) -> f32 {
 }
 
 struct Land { relief : f32, arid : f32, tone : f32, fold : f32, kind : vec3f, from_ : u32, folds_from : u32 }       // `tone` holds the waves of 2^from_ steps and more, `fold` those of 2^folds_from
-fn land_at(s: Spot) -> Land { return Land(relief_at(s), arid_at(s), 0.0, 0.0, rock_kind(s), 99u, 99u); }
 
 fn snow_on(up: vec3f, high: f32) -> f32 {
     return high / 3200.0 + 1.5 * smoothstep(0.60, 1.0, abs(up.y));     // more than 1: all white

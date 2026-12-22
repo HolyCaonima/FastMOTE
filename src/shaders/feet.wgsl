@@ -13,6 +13,16 @@ const TALLEST = 0.0;
 const PATIENCE = 700u;
 fn exact(leaf: Leaf, p: vec3f) -> vec4f { return coarse(leaf, p); }
 
+// Offscreen only. The host supplies independent positions relative to the
+// eye at a known altitude. Walk real brick links, without reading the DEM.
+@compute @workgroup_size(1)
+fn profile_ground(@builtin(global_invocation_id) id: vec3u) {
+    let site = answers[id.x];
+    let ray = normalize(F.middle-site.xyz);
+    let hit = march(site.xyz,ray,0.0,site.w+10.0,1.0);
+    answers[id.x] = vec4f(site.w-hit.t,hit.cell,hit.slide,hit.t);
+}
+
 // How far the nearest rock is, below zero inside it, and the way out. The field grows about as fast as the
 // distance does; where it grows slower or faster its slope says so.
 fn rock_at(p: vec3f) -> vec4f {
@@ -34,11 +44,15 @@ fn main(@builtin(local_invocation_index) i: u32) {
         // The answer is the height of the ground above the ray's start, so it is below zero over open ground. A
         // ray that starts in rock knows nothing: what is above may be an arch, and no place to stand.
         var height = 1e9;
+        var cell = 0.0;
         if (rock_at(at).w > 0.0) {
             let hit = march(at, down, 0.0, 1e8, 1.0);
             height = select(1e9, -hit.t, hit.t >= 0.0);
+            cell = hit.cell;
         }
-        answers[i] = vec4f(height, 0.0, 0.0, 0.0);
+        // A camera cut can land inside a temporary, very coarse parent.
+        // Report the resolution of the actual hit with the existing readback.
+        answers[i] = vec4f(height, cell, 0.0, 0.0);
         return;
     }
     // Round the world, as seen from the eye. Written so that no large number is taken from another.

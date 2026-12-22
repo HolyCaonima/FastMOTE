@@ -145,32 +145,50 @@ fn water_level(mid: vec3f, diff: vec3f) -> u32 {
 fn coarse_chord(mid: vec3f, diff: vec3f, level: u32, tolerance: f32, channel: u32) -> vec4f {
     let fallback = vec4f(0.0,0.0,-1.0,0.0);
     let s = tree_size(level);
-    let p = (mid-tree_origin(level,s))/s;
-    let half_ = 0.5*abs(diff)/s;
-    let cell = floor(p);
-    if (any(cell<vec3f(0.0)) || any(cell>=vec3f(15.0)) ||
-        any(p-half_<cell) || any(p+half_>cell+1.0)) { return fallback; }
-    let id = tree_id(vec3u(cell),level);
-    let e = envelopes[id];
+    let d = diff/s;
+    let p = (mid-tree_origin(level,s))/s-0.5*d;
+    if (any(min(p,p+d)<vec3f(0.0)) || any(max(p,p+d)>=vec3f(15.0))) { return fallback; }
+    let step = sign(d);
+    let inv = 1.0/select(vec3f(1.0),d,d!=vec3f(0.0));
+    var cell = select(floor(p),ceil(p)-1.0,d<vec3f(0.0));
     let m = select(vec2f(1.0),vec2f(f32(channel==CLOUD_BIT),f32(channel==MIST_BIT)),
                    channel==CLOUD_BIT || channel==MIST_BIT);
     let span = length(diff);
-    let error = dot(e.peak,m)*span;
-    if (error>tolerance || dot(e.maximum,m)<=0.0) { return fallback; }
-    let range_ = unpack2x16float(weather_nodes[id].range_);
-    if (range_.x<=0.0 || (range_.y-range_.x)*span>2.0*tolerance) { return fallback; }
-    let value = water_piece((mid-0.5*diff-tree_origin(level-1u,2.0*s))/s,diff/s,level-1u,0.0,1.0);
-    let mean = unpack2x16float(weather_nodes[id].water);
-    if (dot(abs(value-mean),m)*span>tolerance || dot(value,m)<=0.0) { return fallback; }
-    return vec4f(value,error,1.0);
+    let o = (mid-0.5*diff-tree_origin(level-1u,2.0*s))/s;
+    var sum = vec2f(0.0);
+    var error = 0.0;
+    var a = 0.0;
+    for (var i=0u; i<16u; i++) {
+        let edge = cell+max(step,vec3f(0.0));
+        let next = select(vec3f(2.0),(edge-p)*inv,step!=vec3f(0.0));
+        let b = min(1.0,min(next.x,min(next.y,next.z)));
+        if (b<=a || any(cell<vec3f(0.0)) || any(cell>=vec3f(15.0))) { return fallback; }
+        let id = tree_id(vec3u(cell),level);
+        let e = envelopes[id];
+        // An opposite-face cancellation is valid for total visibility
+        // alone. The camera must certify every prefix up to a cut.
+        let ds = span*(b-a);
+        let cost = water_bound(e,ds,diff*(b-a),channel==0u && abs(d.z)*(b-a)>=1.0,channel);
+        if (cost>tolerance*(b-a) || dot(e.maximum,m)<=0.0) { return fallback; }
+        let range_ = unpack2x16float(weather_nodes[id].range_);
+        if (range_.x<=0.0 || (range_.y-range_.x)*span>2.0*tolerance) { return fallback; }
+        let value = water_piece(o,d,level-1u,a,b);
+        let mean = unpack2x16float(weather_nodes[id].water);
+        if (dot(abs(value-(b-a)*mean),m)*span>tolerance*(b-a) || dot(value,m)<=0.0) { return fallback; }
+        error += cost;
+        sum += value;
+        if (b>=1.0) { return vec4f(sum,error,1.0); }
+        cell += select(vec3f(0.0),step,next<=vec3f(b));
+        a = b;
+    }
+    return fallback;
 }
 
 // The same eligibility rule for views, sun, sky and contact. Bandwidth
 // limits the fine reconstruction. Coarser intervals may still be integrated.
-fn resident_water(mid: vec3f, diff: vec3f, channel: u32) -> vec4f {
+fn bounded_water(mid: vec3f, diff: vec3f, channel: u32, tolerance: f32) -> vec4f {
     let level = water_level(mid,diff);
     let size = tree_size(level);
-    let tolerance = select(0.0004,0.00018*F.weather_step,channel==3u);
     let both = min(F.cloud_depth,F.fog_depth);
     let depth = select(both,select(F.cloud_depth,F.fog_depth,channel==MIST_BIT),
                        channel==CLOUD_BIT || channel==MIST_BIT);
@@ -179,4 +197,9 @@ fn resident_water(mid: vec3f, diff: vec3f, channel: u32) -> vec4f {
         return water_chord(mid,diff,level,tolerance,channel);
     }
     return coarse_chord(mid,diff,level,tolerance,channel);
+}
+
+fn resident_water(mid: vec3f, diff: vec3f, channel: u32) -> vec4f {
+    let tolerance = select(0.0004,0.00018*F.weather_step,channel==3u);
+    return bounded_water(mid,diff,channel,tolerance);
 }

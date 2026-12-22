@@ -1,11 +1,12 @@
 import {verify} from './verify.js';
+import {verifyTerrain} from './verify-terrain.js';
 import {device, retired} from './graph.js';
 import {buildGround, roomOf, RADIUS} from '../src/world/ground.ts';
 import {Renderer} from '../src/gpu/frame.ts';
 import {Camera} from '../src/camera.ts';
 import {Day} from '../src/world/day.ts';
 import {Walker} from '../src/world/walker.ts';
-import {ABOVE_CLOUD, CLOUD_VIEW, descent, placeCamera} from '../src/world/flight.ts';
+import {ABOVE_CLOUD, CLOUD_VIEW, LANDING_HEIGHT, descent, placeCamera} from '../src/world/flight.ts';
 import {weatherTrack} from '../src/fog-controls.ts';
 
 async function start() {
@@ -13,7 +14,8 @@ async function start() {
     const renderer = new Renderer(gpu, 'bgra8unorm');
     const fog = renderer.fog;
     fog.quality = profile;
-    await renderer.setScene(await buildGround(gpu, roomOf(1)));
+    const scene = await buildGround(gpu, roomOf(1));
+    await renderer.setScene(scene);
     const camera = new Camera(), walker = new Walker();
     camera.round = renderer.round = true;
     renderer.watch = false;
@@ -21,14 +23,27 @@ async function start() {
     const up = place.map(x=>x/Math.hypot(...place));
     // MOTE's standard landing site, surveyed using feet.wgsl. On arrival
     // the live walker takes over from the camera route.
-    const ground = 1742.70;
+    const ground = LANDING_HEIGHT;
     const day = new Day(place,16.27);
     fog.orient(place);
     const track = weatherTrack(fog,h=>day.set(h));
     // An old asynchronous foot probe must never move the new camera after a cut.
     let feet = new WeakSet();
-    renderer.onFeet = (from,heights,probes) => {
-        if (feet.has(from)) walker.hear(from,heights,probes);
+    let arrival = null;
+    renderer.onFeet = (from,heights,probes,cell) => {
+        if (!feet.has(from)) return;
+        if (arrival) {
+            // The first coarse parents can put the landing site 193 m inside
+            // rock. Wait for a resolved centre ray before using either the
+            // penetration or the altitude to drive the camera. Never depend
+            // on distant pages, or defer contact after leaving the spawn.
+            const {eye,height} = arrival;
+            const moved = Math.hypot(...eye.map((x,k)=>x-from.at[k]));
+            const resolved = cell>0 && cell<=Math.max(0.25,0.01*height);
+            if (!resolved && moved<height && !scene.streaming.unavailable) return;
+            arrival = null;
+        }
+        walker.hear(from,heights,probes);
     };
     camera.guide = (_,wish) => walker.guide(camera,wish);
     camera.halt = () => walker.halt(camera);
@@ -52,6 +67,8 @@ async function start() {
         if (name === 'orbit' || range>=0) camera.heading = [...fog.north];
         walker.forget();
         feet = new WeakSet();
+        arrival = ['ground','mist','deck','cloud'].includes(name)
+            ? {eye:[...camera.eye],height:views[name][0]} : null;
         camera.speed = name === 'ground' ? 3 : 40;
         camera.pace = 1;
         renderer.soon = renderer.feet = null;
@@ -60,8 +77,8 @@ async function start() {
     function reset(){
         track.stop();
         fog.section=false;
-        Object.assign(fog,{enabled:true,plume:0,density:.86,cloud:1,convection:.72,shafts:1,coverage:.44,
-            depth:168,thickness:1180,wind:12,bearing:0,scatter:1,paused:false,temporal:true,lift:0,smokeG:.35});
+        Object.assign(fog,{enabled:true,plume:0,showPuffs:false,density:.86,cloud:1,convection:.72,shafts:1,coverage:.44,
+            depth:168,thickness:1180,wind:12,bearing:0,scatter:1,paused:false,temporal:true,lift:0,smokeG:.35,cloudDetail:1});
         fog.setBase(620);
         fog.resetMotion();
         day.set(16.27);
@@ -70,6 +87,7 @@ async function start() {
     reset();
     if (verifyOnly) {
         await verify(gpu,renderer,camera,up,ground,pose);
+        await verifyTerrain(gpu,renderer,scene,camera,pose);
         globalThis.started='ok';
         return;
     }
@@ -77,7 +95,7 @@ async function start() {
     const ranges = {
         coverage:[0,1,.05], base:[-600,3200,100], thickness:[100,3200,100], density:[0,3,.1], depth:[10,550,10],
         cloud:[0,3,.1], plume:[0,3,.1], wind:[-40,40,2], bearing:[-180,180,15], scatter:[0,1.5,.1],
-        shafts:[0,1,.1], convection:[0,1,.1], time:[0,24,.25], smokeG:[-.9,.9,.05],
+        shafts:[0,1,.1], convection:[0,1,.1], time:[0,24,.25], smokeG:[-.9,.9,.05], cloudDetail:[0,1,.25],
     };
     const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
     globalThis.frame = (slot,w,h,dt,action,held,dx,dy,wheel) => {
@@ -95,6 +113,10 @@ async function start() {
         if(action==='weather') fog.enabled=!fog.enabled;
         if(action==='history') fog.temporal=!fog.temporal;
         if(action==='section') fog.section=!fog.section;
+        if(action==='puffs') {
+            fog.showPuffs=!fog.showPuffs;
+            if(fog.showPuffs && (!fog.plume || !fog.enabled)) action='smoke';
+        }
         if(action==='smoke' || action==='preset-plume') {
             if(flight>=0 || Math.hypot(...camera.eye)-RADIUS-ground>8) jump('ground');
             fog.ignite(camera.view());
@@ -130,7 +152,10 @@ async function start() {
         renderer.frame(camera.view(),{swapchain:true});
         const altitude=Math.hypot(...camera.eye)-RADIUS;
         const height=altitude>10000 ? (altitude/1000).toFixed(1)+' km' : altitude.toFixed(1)+' m';
-        return height+(flight>=0?'   |   '+Math.round(flight*100)+'%':'')+(fog.paused?'   |   PAUSED':'')+
+        const pages = scene.streaming;
+        const progress = pages.pending ? '   |   DEM '+(pages.wanted-pages.pending)+'/'+pages.wanted : '';
+        const terrain = pages.unavailable ? '   |   DEM fallback' : progress;
+        return height+terrain+(flight>=0?'   |   '+Math.round(flight*100)+'%':'')+(fog.paused?'   |   PAUSED':'')+
             (fog.section && fog.enabled?'   |   F6   '+(fog.localWeather?'12 km / 12 m':'VT  globe / 262 km'):'')+(fog.enabled?'':'   |   CLEAR')+(track.active()?'   |   CYCLE':'')+';'+
             Object.keys(ranges).map(k=>(k==='time'?day.hours:fog[k]).toFixed(2)).join(';');
     };

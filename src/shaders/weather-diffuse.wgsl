@@ -9,9 +9,10 @@
 override metadata : u32 = 0;
 fn energy(p: vec3f) -> vec4f {
     let size = f32(textureDimensions(optical).z);
-    let depth = size - f32(metadata);
-    let uvw = vec3f(p.xy, clamp(p.z * depth, 0.5, depth - 0.5) / size);
-    return exp(-textureSampleLevel(optical, repeat_, uvw, 0.0) * vec4f(0.52, 0.56, 0.74, 0.72));
+    let first = f32(metadata*PLUME_PLANES);
+    let depth = size - f32(metadata) - first;
+    let uvw = vec3f(p.xy, (first+clamp(p.z * depth, 0.5, depth - 0.5)) / size);
+    return exp(-textureSampleLevel(optical, repeat_, uvw, 0.0) * WATER_DIFFUSE);
 }
 
 @compute @workgroup_size(4, 4, 4)

@@ -1,10 +1,13 @@
 // Offscreen probes use the same VkDevice, shaders and descriptors as the window.
 import {ABOVE_CLOUD, CLOUD_VIEW} from '../src/world/flight.ts';
 import {bind,computeProgram} from '../src/gpu/programs.ts';
+import {verifyExchange} from './verify-exchange.js';
+import {verifyTransport} from './verify-transport.js';
 import {verifyPaths} from './verify-paths.js';
 import {verifyEarth} from './verify-earth.js';
 import {verifyPages} from './verify-pages.js';
-import {verifyOptics,verifySky,verifyShell,verifyChords,verifySun,verifyPrefix} from './verify-optics.js';
+import {verifyCloudLight} from './verify-cloud-light.js';
+import {runProbe,verifyReceivers,verifyOptics,verifySky,verifyShell,verifyChords,verifySun,verifyPrefix} from './verify-optics.js';
 import {PROFILES} from '../src/gpu/weather-passes.ts';
 const assert = {
     ok(condition, message='Verification failed') { if(!condition) throw Error(message); },
@@ -17,9 +20,52 @@ function half(word) {
     if (exp===31) throw Error("Non-finite HDR sample");
     return (word>>15?-1:1)*(exp===0 ? mantissa*2**-24 : (1+mantissa/1024)*2**(exp-15));
 }
+// The 48 m probe excludes both erosion bands. Look for a bank with
+// neighbouring thick columns, taller cores and clear sky nearby.
+// A projected image alone cannot distinguish layers of detached scraps.
+async function verifyCloudBody(probe, targets, local, fog) {
+    const size = 64, layers = 24;
+    const points = new Float32Array(4*size*size*layers);
+    const dz = fog.thickness/layers;
+    // The frozen survey interleaves each direction with a second one
+    // 16 km east. Only the first of each pair belongs to this grid.
+    for (let i=0; i<size*size; i++) {
+        const base = local[24*i+3]+fog.base;
+        for (let k=0; k<layers; k++) {
+            const j = 4*(layers*i+k);
+            points.set(targets.subarray(8*i,8*i+3),j);
+            points[j+3] = base+(k+0.5)*dz;
+        }
+    }
+    const data = await probe(points);
+    const thick = new Uint8Array(size*size);
+    let clear=0, tall=0, core=0, best=0;
+    for (let i=0; i<thick.length; i++) {
+        let run=0, longest=0, tau=0;
+        for (let k=0; k<layers; k++) {
+            const sigma = data[12*(layers*i+k)+4];
+            tau += sigma*dz;
+            run = sigma>=0.003 ? run+1 : 0; // a quarter of peak extinction
+            longest = Math.max(longest,run);
+        }
+        if (tau<0.01) clear++;
+        if (longest*dz>=550) tall++;
+        if (longest*dz>=300) { thick[i]=1; core++; }
+    }
+    // Nine columns on 130 m centres span just over a kilometre.
+    for (let y=0; y<=size-9; y++) for (let x=0; x<=size-9; x++) {
+        let occupied=0;
+        for (let j=y; j<y+9; j++) for (let i=x; i<x+9; i++) occupied+=thick[j*size+i];
+        best=Math.max(best,occupied);
+    }
+    console.log('Cloud body without erosion',{clear,core,tall,best});
+    assert.ok(clear>256 && core>100 && tall>10 && best>30,'Missing coherent cloud body or clear gaps');
+}
+
 export async function verify(gpu,renderer,camera,up,ground,pose) {
     const {device}=gpu, fog=renderer.fog;
     renderer.resize(640,360);
+    console.log('Weather bytes',fog.bytes);
     const draw = async count => {
         for(let i=0;i<count;i++) {
             renderer.frame(camera.view(),null);
@@ -89,6 +135,7 @@ export async function verify(gpu,renderer,camera,up,ground,pose) {
     }
     assert.ok(mass > 0.1 && error/mass < 0.02 && difference/mass > 0.1);
     console.log('PASS 4096 frozen world samples at orbit and ground, local relative L1 error',error/mass,'16 km offset change',difference/mass);
+    await verifyCloudBody(probe,targets,local,fog);
     const here = await probe(new Float32Array([...up, ground]));
     assert.ok(Math.abs(here[6] - ground) < 8);
     console.log('PASS ground cache vs landing survey', here[6], ground, foot);
@@ -112,6 +159,8 @@ export async function verify(gpu,renderer,camera,up,ground,pose) {
         console.log('PASS 12 cube seams, worst normalized difference', max);
     };
     await checkSeams();
+    await verifyCloudLight(renderer,up,pose,capture,assert,console);
+    pose(1.7,-0.08);
     for (let i=0; i<12; i++) { fog.step(0.25); await draw(1); }
     await checkSeams();
     const evolved = await probe(targets);
@@ -306,11 +355,50 @@ export async function verify(gpu,renderer,camera,up,ground,pose) {
     await draw(2);
     assert.deepEqual(await metrics(), active);
     console.log('PASS smoke-only extinction, freeze and return', active);
-    // Slice 11 ends at six metres. Freeze every medium, then compare the
-    // combined optical path with the product of three independent draws.
+    await verifyReceivers(gpu,renderer,output,read,assert,console);
+    // The darkest ray need not hit a kernel. Check every column on the
+    // six-metre plane for monotonicity, change and frozen repeatability.
     const [w,h] = PROFILES[profile].near;
     const sample = async () => probe(pixels.subarray(0,4*w*h));
+    const beforePuffs = await sample();
+    fog.puffs = [
+        {centre: [0,0.6,0], radius: 0.01, rate: 25},
+        {centre: [0.05,0.6,0], radius: 0.2, rate: 1.5},
+        {centre: [0.1,0.45,0], radius: 0.24, rate: 2.0},
+        {centre: [-0.4,0.45,0], radius: 0.075, rate: 1.2},
+    ];
+    await draw(1);
+    const kernels=await computeProgram(gpu,'weather-integral-test',{entry:'kernels'});
+    const kernelGroup=bind(gpu,kernels,renderer.uniform,null,null,null,null,null,null,output);
+    const data=await runProbe(device,kernels,kernelGroup,output,read,1024*16,16);
+    let covered=0, depthError=0, momentError=0;
+    for(let i=0;i<data.length;i+=4) {
+        if(data[i]>0.1) covered++;
+        depthError=Math.max(depthError,Math.abs(data[i]-data[i+2]));
+        momentError=Math.max(momentError,Math.abs(data[i+1]-data[i+3]));
+    }
+    console.log('Compact kernels',{covered,depthError,momentError});
+    assert.ok(covered>200 && depthError<0.00001 && momentError<0.00001,'Compact primitive error');
+    await verifyReceivers(gpu,renderer,output,read,assert,console);
+    const puffImage=await sample();
+    await draw(2);
+    const frozen=await sample();
+    let darkened=0, increase=0;
+    for (let i=8;i<puffImage.length;i+=12) {
+        assert.equal(frozen[i],puffImage[i]);
+        const change=beforePuffs[i]-puffImage[i];
+        if (change>0.005) darkened++;
+        increase=Math.max(increase,-change);
+    }
+    console.log('Frozen kernel columns',{darkened,increase});
+    assert.ok(darkened>50 && increase<=0.0005,'Bad compact extinction');
+    fog.puffs=[];
+    await draw(1);
+    assert.deepEqual(await metrics(), active);
+    // Slice 11 ends at six metres. Freeze every medium, then compare the
+    // combined optical path with the product of three independent draws.
     const smoke = await sample();
+    for (let i=8;i<smoke.length;i+=12) assert.equal(smoke[i],beforePuffs[i]);
     const strength = fog.plume;
     fog.plume = 0;
     fog.cloud = 1;
@@ -330,6 +418,8 @@ export async function verify(gpu,renderer,camera,up,ground,pose) {
     await checkTree('mixed');
     await checkFamilies();
     await verifyOptics(gpu,renderer,output,read,assert,console);
+    await verifyTransport(gpu,renderer,camera,output,read,assert,console);
+    await verifyExchange(gpu,renderer,output,read,assert,console);
     let overlap = 0, worst = 0;
     for (let i=8;i<mixed.length;i+=12) {
         if (Math.max(smoke[i],cloud[i],mist[i]) < 0.999) overlap++;

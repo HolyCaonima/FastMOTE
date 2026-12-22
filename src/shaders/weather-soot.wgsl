@@ -32,12 +32,14 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     if (v<=0.0) { return; }
     // A shared vertex marks every incident block, including the other
     // seven blocks at a corner. Never infer emptiness from centre probes.
-    let lo = (max(id,vec3u(1u))-1u)/8u;
-    let hi = min(id,vec3u(cells-1u))/8u;
-    let bits = (2u<<hi.z)-(1u<<lo.z);
-    for (var j=lo.y; j<=hi.y; j++) {
-        for (var i=lo.x; i<=hi.x; i++) {
-            atomicOr(&blocks[i+j*(cells/8u)],bits);
+    let lo = (max(id,vec3u(1u))-1u)/SOOT_BLOCK;
+    let hi = min(id,vec3u(cells-1u))/SOOT_BLOCK;
+    let side = cells/SOOT_BLOCK;
+    for (var k=lo.z; k<=hi.z; k++) {
+        for (var j=lo.y; j<=hi.y; j++) {
+            for (var i=lo.x; i<=hi.x; i++) {
+                atomicOr(&blocks[i+side*(j+side*(k/32u))],1u<<(k%32u));
+            }
         }
     }
 }

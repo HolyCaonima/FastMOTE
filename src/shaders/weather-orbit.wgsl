@@ -1,27 +1,4 @@
-// Extend the same water interval beyond the local charts in metres.
-// Only the atmosphere table takes kilometres.
-fn planet_shadow(rel: vec3f, high: f32, mu: f32) -> f32 {
-    var rates = vec2f(F.cloud_density,F.fog_density);
-    if (F.planet==0u) { return weather_shadow(rel); }
-    if (all(rates==vec2f(0.0)) || mu<=0.0 || (F.flags & NO_SHADOWS)!=0u) { return 1.0; }
-    var tau = 0.0;
-    if (weather_on()) {
-        let p = weather_point(rel);
-        let reach = 1.0-smoothstep(0.78*WEATHER_RANGE,WEATHER_RANGE,length(rel));
-        // opacity_at already weights each layer by its map coverage.
-        // Complete only that layer's missing depth on the spherical path.
-        tau = reach*water_tau(p,false);
-        let cloud = light_span(opacity,p,true,repeat_);
-        let mist = light_span(opacity,p,false,repeat_);
-        let uv = light_uv(p.xz+sun_slope()*(light_pivot(cloud)-p.y));
-        let fog_uv = light_uv(p.xz+sun_slope()*(light_pivot(mist)-p.y));
-        rates *= 1.0-reach*vec2f(light_weight(uv),light_weight(fog_uv));
-        if (all(rates==vec2f(0.0)) || tau>9.0) { return exp(-tau); }
-    }
-    tau += solar_tau(rel-F.middle,high*1000.0,mu,max(65.0,length(rel)/F.focal),rates);
-    return exp(-tau);
-}
-
+// Camera continuation outside the local reconstruction.
 fn beyond_weather(at: vec2f, z: f32, inverse: f32) -> vec4f {
     let clear = vec4f(0.0, 0.0, 0.0, 1.0);
     let ray = ray_of(at);
@@ -43,7 +20,7 @@ fn beyond_weather(at: vec2f, z: f32, inverse: f32) -> vec4f {
     let arcs = local_branches(line,vec2f(WEATHER_RANGE-line.offset,end),heights);
     if (arcs.x>=arcs.y && arcs.z>=arcs.w) { return clear; }
     let mu = dot(-normalize(F.middle),view);
-    let phase = horizon_phase(view);
+
     var address: AirAddress;
     var local: vec4f;
     if (radial_air()) {
@@ -84,7 +61,10 @@ fn beyond_weather(at: vec2f, z: f32, inverse: f32) -> vec4f {
             let v = path_sample(line,fit,centre,b-a,footprint,rates,footprint>=170.0);
             let tau = (v.sigma.x+v.sigma.y)*ds;
             if (tau<0.00001) { continue; }
-            let source = horizon_source(v.point,v.height*0.001,v.up,view,phase,v.sigma,rates,footprint,coarse,v.air,v.band);
+            let columns = sky_columns(v.point,v.height,v.up,v.sigma,rates,footprint,coarse,v.air,v.air.a,v.band);
+            let incoming = distant_light(columns,plume_tau(v.point+F.middle));
+            let light = on_ray(daylight_at(0.0,dot(v.up,F.sun)),view);
+            let source = water_source(light,v.height,v.sigma.x+v.sigma.y,1.0,incoming);
             let shift = ds*(optical_centre(tau)-0.5);
             let event = (t+shift)*0.001;
             var incident = vec3f(0.0);

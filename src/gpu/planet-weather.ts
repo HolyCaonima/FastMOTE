@@ -29,7 +29,7 @@ export async function planetWeather(gpu: Gpu, frame: GPUBuffer, grain: GPUTextur
     const n = 128;
     const height = device.createTexture({ label: 'MOTE relief', size: [n, n], format, usage: TEXTURE_BINDING | STORAGE_BINDING }).createView();
     const bounds = device.createBuffer({
-        label: 'weather relief bounds', size: 8, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+        label: 'weather relief bounds', size: 8 * (1 + (n / 8) ** 2), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
     });
     let ground: GPUBindGroup | undefined;
     const attach = (terrain: Ground) => { ground = earthGroup(gpu, probe, earth, frame, terrain.nodes, terrain.field, height, bounds); };

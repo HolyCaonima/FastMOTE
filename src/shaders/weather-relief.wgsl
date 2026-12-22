@@ -6,7 +6,7 @@ const TALLEST = 0.0;
 const PATIENCE = 32u;
 fn exact(leaf: Leaf, p: vec3f) -> vec4f { return coarse(leaf, p); }
 @group(0) @binding(3) var heights : texture_storage_2d<rgba16float, write>;
-@group(0) @binding(4) var<storage, read_write> bounds : array<atomic<u32>, 2>;
+@group(0) @binding(4) var<storage, read_write> bounds : array<atomic<u32>>;
 
 fn floor_height(xz: vec2f, guess: f32) -> f32 {
     let up = normalize(-F.middle);
@@ -39,6 +39,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     // Round as the texture does. Both charts and the planetary datum can
     // contribute to a filtered sample, including where their borders fade.
     let land = unpack2x16float(pack2x16float(vec2f(outer, inner)));
+    // Far rays start outside the inner chart. Preserve the range of
+    // each 8x8 tile of the outer chart before adding the global datum.
+    let tile = 2u+2u*(id.x/8u+16u*(id.y/8u));
+    atomicMax(&bounds[tile],u32(ceil(10500.0-land.x)));
+    atomicMax(&bounds[tile+1u],u32(ceil(2000.0+land.x)));
     atomicMax(&bounds[0], u32(ceil(max(0.0, -min(land.x, land.y)))));
     atomicMax(&bounds[1], u32(ceil(max(EARTH_CEILING, max(land.x, land.y)))));
 }

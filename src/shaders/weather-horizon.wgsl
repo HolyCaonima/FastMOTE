@@ -1,35 +1,44 @@
-// Both integrators must approach the same incident radiance at the radial
-// boundary. Changing only the path lengths leaves a visible ring from above.
-fn horizon_source(point: vec3f, h: f32, up: vec3f, view: vec3f, phase: f32, sigma: vec2f,
-                  rates: vec2f, footprint: f32, coarse: f32, air: vec4f, band: vec4f) -> vec3f {
-    let sun = dot(up, F.sun);
-    let direct = SUN_POWER * sun_through(h, sun);
-    let sky = SUN_POWER * many_at(h, sun) + NIGHT;
-    let rise = max(0.0, sun);
-    let albedo = 0.48 + 0.37 * (1.0 - exp(-sigma.x * 360.0));
-    var visibility = exp(-sigma.x * 85.0);
-    if (sun > 0.0 && coarse < 1.0) {
-        let d = min(420.0, F.cloud_depth * 0.22 / max(sun, 0.22));
-        // The projected column already has a climate fit. The solar
-        // chord is shorter than its finest sample spacing. The wind,
-        // altitude and billows still follow the light.
-        let at = point+F.sun*(0.5*d);
-        let n = normalize(at);
-        let wind = cross(F.world_drift,n);
-        let shadow = globe_interval(n,at-wind,h*1000.0+0.5*sun*d,abs(sun*d),
-                                    air,air.a,footprint,rates,true,band,true);
-        visibility *= exp(-d * (shadow.x + shadow.y) * (1.0 - coarse));
-    }
-    let surface = max(0.0, dot(-view, up));
-    // Keep directional occlusion on the sunlit roof. Broad, higher orders
-    // survive in shadow. Unresolved orbital footprints retain their mean.
-    let fraction = sigma.x / max(1e-8, sigma.x + sigma.y);
-    let roof = mix(1.0, 0.54 * F.scatter + 0.68 * visibility, fraction * (1.0 - coarse));
-    let scatter = mix(phase * visibility + F.scatter * (0.037 + 0.058 * visibility),
-                      albedo * rise * roof / PI + 0.015 * phase, smoothstep(0.0, 0.62, surface));
-    return direct * scatter + sky * (0.8 + 0.35 * F.scatter);
+// Outside the two light projections, integrate a short column of the
+// same material. Its vertical profile is still analytic. Keep cloud and
+// mist separate so each can fill just its missing share of the cache.
+struct WaterColumns {
+    cloud : vec2f,
+    mist : vec2f,
 }
-fn horizon_phase(view: vec3f) -> f32 {
-    let nu = clamp(dot(view, F.sun), -1.0, 1.0);
-    return 0.036 / pow(max(0.09, 1.49 - 1.4 * nu), 1.5) + 0.012;
+fn sky_columns(point: vec3f, h: f32, up: vec3f, sigma: vec2f, rates: vec2f,
+               footprint: f32, coarse: f32, air: vec4f, land: f32, band: vec4f) -> WaterColumns {
+    let datum = mix(land,air.a,smoothstep(0.0,450.0,F.cloud_base));
+    let ceiling = datum+F.cloud_base+F.cloud_depth*mix(0.64,1.0,F.convection);
+    let depth = select(vec2f(0.0),max(vec2f(0.0),vec2f(ceiling,land+F.fog_top)-h),rates>vec2f(0.0));
+    let mu = dot(up,F.sun);
+    let start = min(depth,vec2f(55.0,15.0));
+    var sky = sigma*start;
+    var sun = sky;
+    if (coarse<1.0) {
+        // Evaluate the column above the event and one chord towards the
+        // sun. A short first segment retains the resolved local density.
+        let reach = max(depth.x,depth.y);
+        let above = min(reach,600.0);
+        let vertical = min(above,40.0);
+        let centre = 0.5*(above+vertical);
+        let tail = globe_interval(up,point+up*centre-cross(F.world_drift,up),h+centre,above-vertical,
+                                  air,land,footprint,rates,true,band,true);
+        let overhead = vertical*sigma+(above-vertical)*tail;
+        sky = mix(overhead,sky,coarse);
+        if (mu> -0.05) {
+            let end = min(680.0,reach/max(0.1,mu));
+            let first = min(55.0,end);
+            let t = 0.5*(end+first);
+            let at = point+F.sun*t;
+            let n = normalize(at);
+            let shadow = globe_interval(n,at-cross(F.world_drift,n),h+mu*t,abs(mu)*(end-first),
+                                        air,land,footprint,rates,true,band,true);
+            sun = mix(sun,first*sigma+(end-first)*shadow,(1.0-coarse)*smoothstep(-0.05,0.0,mu));
+        }
+    }
+    return WaterColumns(vec2f(sun.x,sky.x),vec2f(sun.y,sky.y));
+}
+
+fn distant_light(c: WaterColumns, soot: f32) -> WaterLight {
+    return WaterLight(c.cloud+c.mist+vec2f(soot,0.0),column_energy(c.cloud,true)*column_energy(c.mist,false));
 }

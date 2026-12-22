@@ -16,7 +16,7 @@ fn contact_tau(p: vec3f, distance: f32, sigma: f32) -> f32 {
     // kilometre along the light. Replace roughly half of that interval
     // with the existing contact samples before trusting the cache.
     let domain = light_span(opacity,p,true,repeat_);
-    let knots = f32(textureDimensions(opacity).z-2u);
+    let knots = f32(textureDimensions(opacity).z-2u-PLUME_PLANES);
     let y = saturate((p.y-domain.x)/domain.y);
     let u = light_index(y,domain);
     let a = light_height(max(0.0,u-0.5/knots),domain);

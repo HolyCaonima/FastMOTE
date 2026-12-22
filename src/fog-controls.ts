@@ -17,7 +17,7 @@ const presets = {
     landing:  { label: 'Settled cloud', time: 16.92, coverage: 0.55, cloud: 0.64, base: -260, thickness: 1120, density: 0.26, depth: 112, wind: 12 },
 };
 type Preset = keyof typeof presets;
-type Field = 'density' | 'depth' | 'lift' | 'wind' | 'base' | 'thickness' | 'coverage' | 'cloud' | 'scatter' | 'convection' | 'shafts' | 'bearing' | 'plume';
+type Field = 'density' | 'depth' | 'lift' | 'wind' | 'base' | 'thickness' | 'coverage' | 'cloud' | 'cloudDetail' | 'scatter' | 'convection' | 'shafts' | 'bearing' | 'plume';
 const convection: Record<Preset, number> = { ridge: 0.72, banks: 0.43, inverted: 0.22, stratus: 0.05, storm: 0.86, cumulus: 1, sunset: 0.88, passage: 1, landing: 0.56, plume: 0.55 };
 
 export function weatherTrack(fog: Fog, set: (hours: number) => void) {
@@ -121,6 +121,7 @@ export function fogControls(fog: Fog, day: Day, set: (hours: number) => void) {
         slider('thickness', 'Cloud depth', 100, 3200, 10, ' m'),
         slider('cloud', 'Cloud density', 0, 3, 0.05, '×'),
         slider('convection', 'Convection', 0, 1, 0.01, ''),
+        ...(valley ? [] : [slider('cloudDetail', 'Cloud edge detail', 0, 1, 0.05, '')]),
         slider('density', 'Fog density', 0, 3, 0.05, '×'),
         slider('depth', 'Fog depth', 10, 550, 1, ' m'),
         slider('plume', 'Thin smoke', 0, 3, 0.05, '×'),

@@ -11,7 +11,7 @@ constexpr Setting settings[]{{L"云量", "coverage"},    {L"云底 m", "base"}, 
                              {L"雾密度", "density"},   {L"雾厚 m", "depth"},  {L"云密度", "cloud"},
                              {L"薄烟", "plume"},       {L"风速 m/s", "wind"}, {L"风向 °", "bearing"},
                              {L"多次散射", "scatter"}, {L"光束", "shafts"},   {L"对流", "convection"},
-                             {L"太阳时", "time"},     {L"薄烟相函数 g", "smokeG"}};
+                             {L"太阳时", "time"},     {L"薄烟相函数 g", "smokeG"}, {L"云边细节", "cloudDetail"}};
 struct Window {
     HWND hwnd{};
     HMENU menu = CreateMenu(), params = CreatePopupMenu();
@@ -55,6 +55,7 @@ struct Window {
         add(weather, L"时域重建\tQ", "history");
         add(menu, L"降云成雾 (Z)", "lower");
         add(menu, L"放置薄烟 (2)", "smoke");
+        add(menu, L"重叠烟团 (4)", "puffs");
         add(menu, L"冻结 (E)", "freeze");
         AppendMenu(menu, MF_POPUP, UINT_PTR(params), L"参数");
         for (auto s : settings) {
@@ -105,7 +106,7 @@ struct Window {
     }
     LRESULT message(UINT m, WPARAM w, LPARAM l) {
         static const std::map<int, std::string> commands{
-            {'1', "cycle"},  {'2', "smoke"},   {'3', "flight"},  {'O', "orbit"},   {'R', "reset"},
+            {'1', "cycle"},  {'2', "smoke"},   {'3', "flight"}, {'4', "puffs"},  {'O', "orbit"},   {'R', "reset"},
             {'Z', "lower"},  {'Y', "weather"}, {'Q', "history"}, {'E', "freeze"},  {VK_F1, "join"},
             {VK_F2, "deck"}, {VK_F3, "cloud"}, {VK_F4, "mist"},  {VK_F5, "ground"}, {VK_F6, "section"},
             {VK_F7, "distant"}};
@@ -122,6 +123,7 @@ struct Window {
             return 0;
         case WM_KILLFOCUS:
             held = 0;
+            dx = dy = wheel = 0;
             dragging = false;
             return 0;
         case WM_CAPTURECHANGED:
@@ -220,11 +222,14 @@ struct Window {
     }
 };
 
+#include "check-input.hpp"
+
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR command, int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     std::wstring args(command);
     auto has = [&](auto option) { return args.find(option) != args.npos; };
     const bool verify = has(L"--verify");
+    const bool inputCheck = has(L"--check-input");
     const bool film = has(L"--film"), bench = has(L"--benchmark");
     const bool plumeBench = bench && has(L"--smoke");
     const bool test = verify || has(L"--check") || film || bench;
@@ -270,7 +275,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR command, int) {
             }
             // Recreate the swapchain and image-dependent descriptor sets twice
             // while the automated window is hidden. Restore its capture size.
-            if (test && !film && !bench && (i == 12 || i == 25)) {
+            if (test && !film && !bench && !inputCheck && (i == 12 || i == 25)) {
                 RECT box{};
                 GetWindowRect(win.hwnd, &box);
                 int delta = i == 12 ? 64 : -64;
@@ -282,10 +287,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR command, int) {
                 win.changed = false;
             }
             g.measure = bench && i >= 90;
+            if (inputCheck)
+                input_check::post(win, i);
             if (!g.begin()) {
                 Sleep(15);
                 continue;
             }
+            // The fence and image acquisition may have taken a refresh or
+            // more. Sample the messages that arrived during that wait too.
+            win.poll();
             auto now = Clock::now();
             double dt =
                 test ? 1.0 / 30 : std::clamp(std::chrono::duration<double>(now - last).count(), 0.0001, 1.0 / 15);
@@ -310,6 +320,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR command, int) {
                     capture = "-";
                 if (film && i == 810)
                     event = "smoke";
+            } else if (inputCheck) {
+                input_check::check(win, i, event);
             } else if (test) {
                 if (i == 45)
                     event = "orbit";
@@ -325,6 +337,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR command, int) {
                     event = "ground";
                 if (i == 160)
                     event = "smoke";
+                if (i == 213 || i == 222)
+                    event = "puffs";
                 if (i == 230)
                     event = "freeze";
                 if (i == 231)
@@ -337,13 +351,21 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR command, int) {
                     event = "distant";
                 if (i == 276)
                     event = "orbit";
-                if (i == 44 || i == 53 || i == 56 || i == 59 || i == 84 || i == 104 || i == 159 || i == 229 ||
+                if (i == 44 || i == 53 || i == 56 || i == 59 || i == 84 || i == 104 || i == 159 || i == 219 || i == 229 ||
                     i == 232 || i == 239 || i == 251 || i == 263 || i == 275 || i == 287)
                     capture = "vk-" + std::to_string(i) + ".bmp";
             }
-            auto status = script.frame(dt, event, win.held, win.dx, win.dy, win.wheel);
+            // Creating a pipeline may pump messages inside the script. Leave
+            // any new deltas there for the next frame.
+            const int dx = win.dx, dy = win.dy, wheel = win.wheel;
             win.dx = win.dy = win.wheel = 0;
+            auto status = script.frame(dt, event, win.held, dx, dy, wheel);
             g.submit(capture);
+            if (inputCheck) {
+                std::cout << "Input " << i << " " << status.substr(0, status.find(';')) << '\n';
+                if (i + 1 == input_check::frames)
+                    break;
+            }
             if (g.measure)
                 std::cout << "ms " << g.elapsed << '\n';
             if (!film && !capture.empty())

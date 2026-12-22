@@ -67,6 +67,30 @@ Clouds follow regional relief and transition onto the same terrain as fog in the
 The solver approximates one dominant surface with six bounded Newton steps. Opaque depth still clips
 arches and foreground objects. Tilted or overhanging surfaces can disagree with the cached height.
 
+### Planetary cloud shape
+
+The wind carries a common column for each radial direction. Two fixed sampling
+heights, 2,048 m and 2,816 m above sea level, supply lift and regional moisture.
+They address the noise, while the actual condensation height follows relief,
+humidity and the cloud base control. The 8,192 m texture repeat gives several
+kilometre-scale cells per repeat. Lift moves the roof between a shallow sheet
+and a convective column. The 4,096 m and 2,048 m repeats form three-dimensional
+lobes above that base. The smaller lobes rise with convection and the crown
+leans with the wind shear. This is a procedural model of lift.
+
+The 1,024 m and 256 m repeats perturb the edges. The planet's `cloudDetail`
+control scales just these two bands. They fade out by footprints of 170 m
+and 34 m respectively. From 150 m to 1,100 m the resolved bank blends into
+a coverage estimate. The same field drives camera rays, the optical tree,
+sunlight and the orbital reference. The separate valley scene keeps its own
+density model.
+
+The native check samples 24 heights in each of 64 × 64 columns on 130 m
+centres at the landing site, with a 48 m footprint and erosion disabled.
+It counts continuous runs above 0.003 m⁻¹, clear columns with optical depth
+below 0.01 and the most occupied 9 × 9 neighbourhood. This catches a bank
+breaking into shallow fragments. Inspect the silhouette and motion by eye.
+
 [Local smoke](../src/shaders/weather-smoke.wgsl) uses a 6 m cube of 48³, 64³ or 96³ cells, a separate
 8 m ground patch, midpoint velocity backtracing, buoyancy, wind, turbulent forcing, density sharpening,
 divergence, six or ten Jacobi iterations and a projection step. Advection and projection run only while
@@ -201,7 +225,8 @@ transmittance T become **L + T (1 − t) S** and **T t**. Two intervals compose 
    adding taps. The cache supplies the remaining optical depth.
    The correction fades from 1,100 to 1,536 m. Fast uses the cache. The valley keeps its own
    two-sample Ultra correction.
-2. [Scattering](../src/shaders/weather-scatter.wgsl) uses a two-lobe Henyey–Greenstein phase function,
+2. [Scattering](../src/shaders/weather-lighting.wgsl) is shared by raster slabs, far columns and orbital
+   intervals. It uses a two-lobe Henyey–Greenstein phase function,
    three increasingly broad higher-order terms, a density-dependent powder term, sky occlusion and
    approximate ground bounce. [Shadowed air](../src/shaders/weather-shafts.wgsl) estimates the direct
    single scattering removed by terrain and water over the first 12 km. MOTE supplies the solar spectrum,
@@ -241,14 +266,18 @@ transmittance T become **L + T (1 − t) S** and **T t**. Two intervals compose 
 6. [Orbital integration](../src/shaders/weather-orbit.wgsl) begins exactly 28.672 km down the ray.
    Its upper and lower sphere intersections and the actual opaque depth limit the visible path. Each
    interval clips separately to mist and cloud altitude support. The shader composes premultiplied
-   radiance and transmission from nonoverlapping intervals. Each event gets its own air prefix, solar
-   transmittance, a simplified directional scattering model and filtered cloud shadows. Near the join,
-   smaller steps and the local erosion kernel reduce changes in apparent coverage. Beyond the local
-   light cache a short secondary ray estimates missing solar attenuation. The local integrator blends
-   towards [the same distant source](../src/shaders/weather-horizon.wgsl) between 13.5 and 27 km.
-   When the solar projection falls outside the cache, that transition can start at 3 km and finish
-   at 6.2 km. Looking down, directional shadows modulate the resolved cloud tops. A broad scattering
-   term remains in shade and the coarsest orbital footprints retain the mean response.
+   radiance and transmission from nonoverlapping intervals. Each event gets its own air prefix and
+   the sun angle at its local vertical. Smaller steps and the local erosion kernel reduce changes in
+   apparent coverage near the join.
+   The [sun and sky maps](../src/shaders/weather-scatter.wgsl) have different projections. The far
+   integrator fills the missing share of each separately for cloud and mist. Optical depth and diffuse
+   energy are blended independently before evaluating scattering. [Short columns](../src/shaders/weather-horizon.wgsl)
+   extend up to 600 m overhead and 680 m towards the sun. Each keeps the density at the receiver for
+   the first segment and integrates one filtered interval beyond it. The coarsest orbital samples
+   use local density alone. When the slanted cloud map runs out close to the eye, the full solar
+   trace gives way to the short one between 3 and 6.2 km. From 13.5 to 27 km along the ray both
+   map weights fall to zero and the sun angle follows the planet's curvature. This also covers a
+   vertical view that stays in the centre of the maps until it reaches the orbital integrator.
 
 ### What carried over from studying Unreal Engine
 

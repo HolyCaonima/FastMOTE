@@ -6,6 +6,7 @@ import type { View, Vec3 } from '../camera.ts';
 import type { Air } from './air.ts';
 import type { Gpu } from './device.ts';
 import type { Records } from './layout.ts';
+import { opticalBatch } from './optical.ts';
 import { COMMON } from './programs.ts';
 import { pageDirectory } from './weather-pages.ts';
 import { PROFILES, weatherPasses, type Quality, type Receivers, type Shadows } from './weather-passes.ts';
@@ -22,11 +23,20 @@ type Past = {
 const close = (a: number[], b: number[], scale: number) =>
     a.length === b.length && a.every((v, i) => Math.abs(v - b[i]!) <= scale);
 
+export interface SmokePuff {
+    /** Tangent metres relative to the emitter. Rate is unit-strength extinction per metre. */
+    centre: Vec3;
+    radius: number;
+    rate: number;
+}
+
 export class Fog {
     enabled = false;
     density = 0.92;
     plume = 0;
     smokeG = 0.35;
+    puffs: SmokePuff[] = [];
+    showPuffs = false;
     vent?: [number, number];
     depth = 135;
     lift = 0;
@@ -39,6 +49,7 @@ export class Fog {
     scatter = 1;
     shafts = 1;
     convection = 0.72;
+    cloudDetail = 1;
     temporal = true;
     paused = false;
     landed = false;
@@ -64,6 +75,9 @@ export class Fog {
     private smokeTime = 0;
     private smokePending = 0;
     private smokeStep = 0;
+    private beamKey = "";
+    private projectSmoke = false;
+    private inPatch = false;
     private pageDrift: Vec3 = [0,0,0];
     private planet = false;
     private lightAnchor?: Vec3;
@@ -94,6 +108,11 @@ export class Fog {
             addressModeU: 'repeat', addressModeV: 'repeat', addressModeW: 'repeat',
         });
         this.inputs = { near: none, far: [none], optical: none, repeat, shafts: none, grain: none, world: none, directory: pageDirectory(gpu) };
+    }
+
+    batch(frame: GPUBuffer, air: Air, input: GPUBuffer, output: GPUBuffer) {
+        if (!this.passes) throw Error('Load weather before tracing');
+        return opticalBatch(this.gpu, frame, air, this.passes, input, output);
     }
 
     get bindings(): Receivers { return this.inputs; }
@@ -192,6 +211,9 @@ export class Fog {
         r.set('planet', +this.planet);
         r.set('land_limit', limit);
         this.smokeStep = 0;
+        this.projectSmoke = false;
+        this.inPatch = false;
+        r.set('puff_count', 0);
         r.set('plume', this.active && flat ? plume * 0.014 : 0);
         r.set('fog_density', this.active || this.planet ? fog * 0.006 : 0);
         r.set('cloud_density', this.active || this.planet ? cloud * 0.012 : 0);
@@ -231,6 +253,31 @@ export class Fog {
                     r.set('smoke_wind', [dot(velocity, east), dot(velocity, north)]);
                     r.set('smoke_site', [dot(rel, east), dot(rel, up), dot(rel, north)]);
                     r.set('plume', fade * plume * 1.8);
+                    const t = this.smokeTime;
+                    const layers: SmokePuff[] = this.showPuffs ? [
+                        { centre: [0.38*Math.sin(t), 0.58, 0], radius: 0.34, rate: 1.2 },
+                        { centre: [0, 0.77+0.25*Math.cos(1.4*t), 0.08], radius: 0.27, rate: 1.8 },
+                        { centre: [-0.2, 0.45, 0.36*Math.sin(2*t)], radius: 0.08, rate: 4 },
+                    ] : this.puffs;
+                    if (layers.length > 4) throw Error('Four compact bases fit in a local smoke patch');
+                    const weights = [0, 0, 0, 0];
+                    const shape: number[] = [];
+                    layers.forEach(({ centre, radius, rate }, i) => {
+                        const [x, y, z] = centre;
+                        if (![...centre, radius, rate].every(Number.isFinite) || radius <= 0 || rate < 0 ||
+                            Math.max(Math.abs(x), Math.abs(y-2.04), Math.abs(z)) + radius > 3) {
+                            throw Error('Smoke bases must fit entirely inside the six metre patch');
+                        }
+                        r.set('puff'+i, [...centre, radius]);
+                        weights[i] = rate;
+                        shape.push(...centre, radius, rate);
+                    });
+                    r.set('puff_count', layers.length);
+                    r.set('puff_rate', weights);
+                    const key = [dot(east, sun), dot(up, sun), dot(north, sun), fade * plume, ...shape].join('/');
+                    this.inPatch = fade > 0;
+                    this.projectSmoke = fade > 0 && (this.smokeStep !== 0 || key !== this.beamKey);
+                    if (this.projectSmoke) this.beamKey = key;
                 }
             }
         } else if (plume > 0) {
@@ -247,7 +294,8 @@ export class Fog {
         r.set('climate_step', this.advance);
         // Changes are expressed in units of the smallest visible change for the
         // deep light map. Accumulate against the last rebuild, not the last frame.
-        const water = [fog * 50, this.depth / 5, cloud * 60, this.thickness / 18, cover * 200,
+        const detail = Math.max(0, Math.min(1, this.cloudDetail));
+        const water = [fog * 50, this.depth / 5, cloud * 60, this.thickness / 18, cover * 200, detail * 100,
             this.convection * 80, wind * 100, plume * 60, ...(this.vent ?? []), +!!cloud * 10, +!!fog * 10, +!!plume * 10];
         const offset = this.lightAnchor ? delta(this.lightAnchor, view.eye) : [0, 0, 0] as Vec3;
         const chart = [dot(offset, east), dot(offset, north)];
@@ -276,6 +324,7 @@ export class Fog {
         this.rays = shadows && this.shafts > 0 && sunlight[1] > -0.065;
         r.set('shafts', this.rays ? this.shafts : 0);
         r.set('convection', this.convection);
+        r.set('cloud_detail', detail);
         r.set('weather_step', PROFILES[this.quality].step);
         r.set('weather_debug', this.debug);
         r.set('smoke_g', Math.max(-0.9, Math.min(0.9, this.smokeG)));
@@ -348,8 +397,10 @@ export class Fog {
             this.freshSmoke = false;
             this.smokePending = 0;
         }
+        if (this.projectSmoke) this.passes?.project(encoder, named);
         if (this.active && this.planet) this.passes?.tree?.build(encoder, named);
         if (this.active && this.refresh) this.passes?.light(encoder, named);
+        if (this.inPatch) this.passes?.incident?.solve(encoder, named('weather exchange'));
     }
 
     draw(encoder: GPUCommandEncoder, named: (label: string) => GPUComputePassDescriptor, depth: GPUTexture, seen?: GPUBuffer): void {

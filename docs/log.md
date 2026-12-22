@@ -3,6 +3,343 @@
 What was measured and decided, newest first. The card is an RTX 3080, the browser Chrome 159, the picture 2560 x 1440,
 unless a line says otherwise.
 
+## 2026-12-22 · One cloud lighting model from the eye to orbit
+
+Looking across a dense bank exposed a pale strip where the 16,384 m
+light map ran out. The old renderer changed the phase response and
+the brightness of the whole cloud there. The slanted sun map and
+vertical sky map also lost their shadows at different places.
+
+Raster slabs, far columns and orbital intervals now call
+[`water_source`](../src/shaders/weather-lighting.wgsl). For each layer,
+the far pass fills the missing fraction of the two projections with
+short sun and sky paths. It interpolates optical depth and diffuse
+energy separately. Straight down, both projections can stay centred
+well beyond the end of the far field. The first trial jumped 3.24%
+there. Fading both map weights with distance along the ray before
+the 28.672 km join brought the maximum relative source step below
+0.15% on all three profiles. The existing limit is 0.6%.
+
+For the horizontal comparison, freeze the weather 3,220 m above the
+landing point, pitch down 0.355 radians and use afternoon light at
+16.27 hours. In 960 × 540 Balanced captures, find the old 50% lighting
+contour from a separate render of the blend weights. Compare the
+8-bit green channel ten pixels above and below it in the same columns
+of both versions. The median absolute differences at headings 3.3,
+1.7 and 2.4 radians fell from 24, 22 and 24 to 4, 5 and 4 levels
+respectively (960, 905 and 920 columns). These are reconstructed
+views. The exact free-flight pose was unavailable.
+
+The new [native check](../native/verify-cloud-light.js) sees only
+transmission and HDR radiance. It measures the strongest coherent
+step across opaque cloud in each of ten strips and takes the median
+across them. The old shaders failed at 0.2103 against a 0.16 limit.
+The new shaders scored 0.0561 to 0.0686 across two headings and three
+profiles. No pass, texture or buffer was added. The far pass stopped
+using one air table. Removing the unused binding fixed validation
+of the WebGPU layout. The 32 fog checks and all 18 valley comparisons
+passed. Worst mean absolute transmission error against the 2 m
+reference was 0.01490. The browser build retains its Vite size warning.
+
+The native build compiled 99 Vulkan stages. Fast, Balanced and Ultra
+passed the full planet checks with zero validation errors. Balanced
+also passed the input replay, fourteen swapchain captures and the
+moving puff capture. The CPU optical, directional and transport
+checks passed.
+
+Two guarded RTX 3080 descent comparisons at 1920 × 1080, Balanced,
+used 240 frames each per version. The median rose from 13.77 to
+14.79 ms and p95 from 16.79 to 18.14 ms. Reversing the run order
+gave 13.70 to 14.48 ms median and 17.46 to 18.01 ms p95. The far
+pass cost an extra 0.51 to 0.56 ms per frame on average and shade
+an extra 0.22 to 0.33 ms. Only runs accepted by the idle check count.
+
+The distant paths are estimates. Backlit cloud looks darker from
+orbit. Some frozen cloud slopes still show closely spaced bands in
+both versions. The horizontal check targets the wide lighting step.
+
+By hand, press **R**, **F2** and **E**, then choose **参数 → 云量 → 增加**
+eight times. Hold **Space** to about 4,770 m altitude. Drag with the
+left mouse button to turn halfway round and look down about 20°. Turn slowly
+and watch for a bright strip that travels with the camera across
+unrelated cloud tops. Resume with **E**, take **3** through the
+clouds and use **O** to inspect the whole planet.
+
+## 2026-12-22 · Planetary cloud banks and rising lobes
+
+The previous warp could shift a lobe by 328 m on each axis. The new
+generator samples lift and moisture at fixed heights on the same radial
+column. An 8,192 m repeat sets the parent. Two three-dimensional fields
+form the lobes. The smaller of the two rises with convection. The last
+two noise bands disturb the rim, controlled by **云边细节**. There is no
+extra texture, pass or persistent simulation of vertical air velocity.
+The valley keeps its separate generator.
+
+The frozen landing survey has 4,096 columns on 130 m centres. A 48 m
+footprint omits fine erosion. For each column, sample 24 heights and
+count the longest uninterrupted run at or above 0.003 m⁻¹. In an
+isolated build with the previous generator, zero columns reached 300 m,
+so the new check failed. With the new banks 205 reached 300 m and 93
+reached 550 m. The densest 9 × 9 neighbourhood held 78 thick columns.
+Clear columns (optical depth below 0.01) changed from 3,321 to 3,247.
+These are site-specific checks on shape, not an estimate of global cover.
+
+The longer upper shoulder exposed an error in the four-point cloud
+integral. Its maximum against 1,024 midpoints reached 0.000322. Seven
+Gauss points on each clipped ramp reduce it to 0.000040 across 8,192
+cases without extra texture reads. The limit stays at 0.0001.
+
+The native build validated 99 shader stages. The full planet check
+passed Fast, Balanced and Ultra, the input replay and the Balanced
+window captures with zero Vulkan validation errors. On all profiles
+the frozen local reconstruction had relative L1 error 0.00305 against
+orbital sampling. Across 28.8 to 40 km the largest relative step in
+cloud source was 0.00242. In Balanced the local transmission MAE was
+0.01007 above the bank and 0.00227 inside it. CPU optical, directional
+and transport checks passed.
+
+In a separate 960 × 540 native replay, freeze the cumulus preset and
+send four decrease actions followed by four increases. Between 1 and 0,
+78,226 green-channel values changed by more than 10 levels. After
+returning to 1 only 17 did. Frozen pairs at the same setting differed
+by that much at 21 to 25 pixels. Reset restored the default of 1.
+
+The browser build, all 32 fog checks and all 18 valley transmission
+comparisons passed. The largest valley MAE against 2 m samples was
+0.01490. The browser bundle still triggers the Vite size warning.
+The guarded RTX 3080 descent benchmark at 1920 × 1080, Balanced, gave
+12.99 ms median and 16.04 ms P95 over 240 frames on the preceding build.
+The card stayed above the 20% idle limit during repeated checks on the
+new build. Its frame cost and the difference remain unmeasured.
+
+At **F5**, drag up about 28 degrees. Look for separated clusters with
+a shared dark underside. At **F2** choose **天气 → 积云** and press **E**.
+Reduce **参数 → 云边细节** to zero. The edges should soften while the main
+lobes hold together. Restore it, unfreeze and fly through with **3**.
+Watch for streaks, pointed peaks, a jump in coverage or a sliding base.
+At 960 × 540 the edges still look soft and some sunward highlights lose
+internal contrast.
+
+## 2026-12-22 · Input during a GPU wait and cold camera cuts
+
+The native viewer now drains the window queue again after acquiring an
+image. A key or drag arriving during the wait used to miss that frame.
+The host consumes deltas before entering the script so a pipeline build
+can poll without losing the next drag. The bindings, turn gain, wheel
+scale and motion easing are unchanged.
+
+On a cold F5 replay, before any translation, the old viewer at 49c30af
+rose 16.88 m. With streamed terrain it rose 193.58 m in a single frame.
+The temporary parent put the eye inside rock. The centre foot ray now
+reports the cell size of its hit in a spare channel. After F2 through F5
+the walker takes the first valid hit at a cell size of at most 1% of
+the preset height, with a 25 cm floor. Moving the preset height away
+or missing survey data releases the guard. Translation and rotation
+keep running throughout. F5 now held its starting altitude for the
+first 60 frames in the hidden window. Holding C then reached the ground.
+
+The terrain planner rejects resident tiles before sorting, preserving
+the pending order, fallback counts and cancellation on a cut.
+In two idle-guarded runs per build on the RTX 3080, Balanced at 1920
+by 1080, a diagnostic host replayed an F2 turn and W at a fixed 1/60 s
+simulation step. Each run recorded 240 GPU-timed frames after 90 warm-up
+frames and repeated the sequence with normal overlap and no per-frame
+timer fence. The first sequence gave different paths because the cold
+coarse heights had also changed the automatic speed. Its pooled GPU
+median / P95 went from 10.76 / 12.72 to 10.86 / 13.03 ms.
+
+In the second sequence, positions and directions matched exactly. Both
+builds returned 704 pages and replanned 38 times per run. Median / P95
+main-thread streaming cost on replans fell from 1.25 / 1.40 to 0.34 /
+0.41 ms. Frame recording P95 fell from 4.05 to 3.52 ms. The hidden
+window's loop P95 stayed high at 41.23 versus 41.50 ms, with 38.31
+versus 38.28 ms P95 in fence and swapchain waits. No demonstrated
+whole-frame gain or measured physical input-to-display latency. The
+busy-card F5 timing repeat was discarded.
+
+TypeScript, the terrain data checks, all three Vulkan profiles and the
+Balanced window checks passed. The hidden input replay posted key, drag
+and wheel messages to its own window. Removing the second poll in a
+separate build failed the replay on frame zero. By hand, launch the
+native viewer, immediately press F5, drag, then hold C. The eye should
+stay near the rocks and stop above them. Use F2 and hold W while
+reversing the drag, watching for a late turn or a sudden speed change.
+
+## 2026-12-22 · Recheck finite transport with streamed elevation
+
+Rebuilt the viewer and midpoint control with disk paging. All three
+analytic profiles and the Balanced control passed, including the eviction
+test. The window checks returned zero validation errors. Balanced mixed
+T and radiance differed from the 8192-point reference by at most 0.00009543
+and 0.00140506. Behind smoke the T MAE was 0.006209. No long wet camera
+interval passed in 671 cases. See [transport](optical-transport.md) and
+[three single diagnostic runs](optical-timings.md#paged-terrain-diagnostics).
+Both sets of five rounds used earlier terrain builds.
+
+Two repeat runs of the analytic viewer reproduced both colours of the
+largest discrepancy with the stepper at (74, 261) in frame 232. This
+pixel lies outside the section panel. Its 105-level difference remains
+unexplained. By hand, press F5, 2, 4, E, then F6. Check the ground left
+of the panel, smoke at rock edges and the shadow as the sun turns. Close
+the section, unfreeze and use O then 3 to inspect the grazing join.
+
+## 2026-12-22 · Page the elevation grids from disk
+
+[Terrain streaming](terrain.md) follows position, look direction and the
+predicted camera. The viewer keeps its coarse Earth seed. A background
+reader seeks individual pages in external shards. The shader checks the
+virtual tile tag before sampling a slot. A family waits on its parent
+until the pages covering its stencils are available. Stale reads after
+a camera cut lose their slot. A failed read uses the next coarser survey.
+
+Added the original 15 second SRTM15+ layer above the 1 minute layer and
+expanded the GLO-30 core from 72 by 89 to 157 by 195 km. Its stored heights
+now have 1/16 m steps. The 564 active slots, physical texels and tags use
+65.41 MiB before driver alignment, down from 261.63 MiB. The disk set uses
+1,966,494,294 bytes. The upload budget is 16 pages per frame. No terrain
+frame timings taken.
+
+The Python rebuild checked 724 input digests and reproduced the files
+byte for byte. The Node test checked 29,941 payloads, 55,930 edges, both
+global grids and all regional reductions. Deliberate corruption and
+truncation failed. An isolated native reader test replaced the queue
+100 times, then received exactly 564 distinct current pages. With a missing
+directory all 564 requests reported failure. TypeScript, Vite and all 99
+Vulkan shader stages passed. The Vite bundle size warning remains.
+
+The combined Fast, Balanced and Ultra Vulkan checks passed on the RTX
+3080. A jump to 87° E, 28° N reached 5354.22 m against a 5368.75 m source
+reading. After returning the test reported 1074 slot replacements, no
+failed pages and no further transfers during six stationary frames.
+The 6,561 local probes gave 0.284 m mean absolute difference, 1.032 m
+at p95 and 7.428 m maximum. The foot ray reached 1553.225 m. The 14
+swapchain views and the moving puff check passed without validation errors.
+In a separate clear flight the same main valley returned after a half
+turn and a visit to the mountains. The first view was softer than the
+return. No continuous flight timing or temporal error estimate here.
+
+By hand, use O, Y, 3, then F4. Turn around and back. Follow the same
+ridges, watch for a missing strip and check that the DEM counter clears
+when still. F5 should leave the eye above the ground. Use Y then 2 to
+check the smoke against the surface.
+
+## 2026-12-22 · Finite optical connections, smoke receivers and local scattering
+
+[Transport, tests and limitations](optical-transport.md) and
+[frame and pass timings](optical-timings.md) cover this step. The native
+application now projects the plume towards the sun and keeps a separate
+fine prefix for the opaque endpoint. Up to four overlapping compact sources
+add to the advected field. The local light solve mixes water and soot before
+two sweeps in six directions. An independent angular solve and three seeds
+of continuous direction path tracing check the same frozen box. At the new
+landing the densest cell gave 0.05477 in green against
+0.05839 for the path mean. The independent two-sweep CPU solve agreed
+with the GPU across the box to 0.000099.
+
+On the new terrain at 1553.43 m, Balanced camera column T MAE fell from
+0.02453 to 0.000269 for endpoints inside smoke. Behind it the projected
+T MAE fell from 0.47301 to 0.00604. The largest error there was still
+0.06056. The cloud and ground tests accepted 4444 of 8151 and 1945 of
+4276 wet near intervals. No long regional chord passed in 671 wet cases.
+Keep the coarse candidate in probes and finite queries, off the far camera
+loop.
+
+The GPU batch accepts a signed interval, a linear footprint, T and light
+targets and an optional first green-channel collision. Two half trials
+once hit exactly the same points as the whole. Nominally resolved paths
+then missed T by 0.02394. Independent trials and a curvature charge brought
+all 256 oblique water paths within 0.001, at 112342 procedural calls.
+Sharing the smoke cursor reduced vertex reads for 256 Balanced smoke
+connections from 132320 to 65504. The batch is untimed in the frame
+comparison. Trial error is an estimate. Geometry other than the sea still
+needs a supplied endpoint. The near, far and orbital views retain different
+traversals and the indirect solve is confined to one local patch.
+
+The original five rounds at 1742.70 m used 1920 by 1080, Balanced, 90
+warm-up frames and 240 measured frames per run on the RTX 3080. Median
+frame times with smoke were 13.0778 ms before, 13.5937 ms now and
+14.0196 ms for the matched midpoint control. Their p95 times were
+17.4657, 17.7300 and 18.3990 ms. Analytic smoke beat the matched control
+in five rounds but cost 3.94% over the original with fewer features.
+Descent p95 rose from 17.4204 to 17.8653 ms. The control changes smoke
+cell integration alone. No overall speed gain is established.
+Balanced weather storage grew by 21.93 MiB to 162.57 MiB.
+
+On the 1553.43 m terrain the Balanced 1080p smoke medians across
+five runs were 12.3620 ms for the old optics, 12.6932 ms analytic and
+12.9342 ms for midpoint integration. The analytic build beat the matched
+control in all five rounds by 1.86% across medians. It cost 2.68% over
+the old optics. The new descent had a median of 12.7904 ms against
+12.8935 ms. The median paired change was only -0.0055 ms and p95 increased
+by 0.1371 ms. Preserve all accepted times and build hashes for checking.
+
+The measured terrain build passed 99 SPIR-V stages and all three Vulkan
+profiles with zero validation errors. The independent mixed reference
+failed its own 0.0001 convergence test on Ultra at 512 and 2048 samples.
+At 2048 and 8192 it passed in all profiles. In Balanced the worst mixed
+T and radiance differences were 0.00009543 and 0.00141803. The same
+terrain with the old optics and with midpoint integration passed Balanced.
+Movement frame 23 T MAE rose from 0.01385 to 0.01412 with the new optics.
+The single plume in frame 229 looked darker in the centre. The matched
+stepper differed by 0.0061 of an 8-bit level on average in this image.
+
+TypeScript and Vite passed with the existing bundle size warning. The
+optical, directional, terrain and CPU transport checks passed. The valley
+checks and weather quality suite passed during development. The full
+browser check stopped at the missing Chrome feature
+`atomic-vec2u-min-max`. No fallback was added.
+
+By hand, go to F5 and press 2. After the plume develops, press 4 and
+freeze with E. Move sideways past a stone, change the sun in the menu
+and use F6 to check the dense core. Look for smoke in front of an
+occluding stone, a detached shadow or a square at the box edge. Close
+F6, unfreeze with E, then use O and 3 to descend. Watch for a bright
+join at grazing angles and dark arcs in the three F7 views.
+
+## 2026-12-22 · Follow measured ridges and valleys during terrain refinement
+
+The 6 arc minute seed alone gave the landing a foot height of 1742.699 m.
+The source GLO-30 samples interpolate to 1552.514 m there. The new foot
+ray reached 1553.403 m. The route starts from 1553.43 m and the walker
+takes over as before. Kept the cloud inspection view at 2792.70 m above
+sea level and left global climate initialisation alone.
+
+[Measured terrain](terrain.md) corrects the inherited cubic field through
+level 10 with 1 arc minute land heights and through level 14 with regional
+GLO-30. The fine survey covers 72 by 89 km before the transition. Steepness
+also drives where unresolved crags form. The extra texels cost 261.63 MiB
+and the three offline files total 95,118,426 bytes. No frame timing taken.
+
+`python scripts/prepare-terrain.py --check` checked 76 source digests,
+the direct GeoTIFF reference and all three files. The first coast test
+caught inconsistent negative samples on neighbouring tiles. Use one more
+source row and column on each edge before discarding deep water.
+`node scripts/check-terrain.mjs` passed 7,272 tiles, 13,230 shared edges,
+ten global locations and six regional averages at 100 sites each. Moving
+the global lookup one column failed at 15° E, 25° N. A separate one-sample
+shift of the local reference kept the same range and mean but failed the
+slope test. TypeScript, Vite and 98 SPIR-V stages passed in the isolated
+build. Vite still warns about bundle size.
+
+The combined Vulkan build passed `node scripts/check-planet.mjs --all`
+on an RTX 3080 with zero validation errors, including 14 distinct 960 by
+540 views. The three profiles agreed on all reported survey statistics.
+Across 6,561 rays over 4 by 4 km the range was 258.06 m against 262.99 m
+in the source. Mean absolute error was 0.338 m, p95 1.081 m and maximum
+7.586 m. The cosine similarity of the east and north differences was
+0.99714. The dip 250 m south reached 1540.95 m and the crest 1250 m
+north reached 1677.11 m. These measure reproduction of the source.
+
+Clear views from 4300, 2200 and 1170 m above the landing showed tributary
+gullies on both sides of the main valley. At 450 and 145 m the rounded
+slopes and uniform earth tones are conspicuous. The ground view still has
+many loose stones. No land cover, structures or watercourses were surveyed
+separately. The 960 by 540 stills do not check the full descent in motion.
+
+By hand, use O, Y, 3. Follow the same valley during descent, then use F4
+to look down the slopes. At F5 check for a fall, buried eye or floating
+stones. Use Y, 2 to see whether the smoke starts on the ground.
+
 ## 2026-12-22 · Keep the opaque endpoint below orbital clouds
 
 The ellipse in the Pacific followed a terrain brick face. At the coarsest

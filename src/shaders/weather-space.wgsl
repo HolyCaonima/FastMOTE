@@ -95,3 +95,29 @@ fn sun_slope() -> vec2f {
     // Keep the shadow finite as the sun crosses the horizon.
     return F.weather_sun.xz / max(0.105, F.weather_sun.y);
 }
+
+fn plume_centre() -> vec3f {
+    return F.smoke_site+(0.5-SMOKE_ORIGIN)*SMOKE_SIZE;
+}
+fn solar_basis() -> mat3x3f {
+    let z = F.weather_sun;
+    // Rotate the tangent basis from zenith. No flip as the sun passes overhead.
+    let k = 1.0/max(0.001,1.0+z.y);
+    let x = vec3f(1.0-k*z.x*z.x,-z.x,-k*z.x*z.z);
+    return mat3x3f(x,cross(z,x),z);
+}
+
+// Tight orthographic support with a filter guard for every orientation.
+fn plume_extent(basis: mat3x3f) -> vec3f {
+    let rows = transpose(basis);
+    let extent = abs(rows[0])+abs(rows[1])+abs(rows[2]);
+    return (SMOKE_SIZE*1.02)*extent;
+}
+
+fn smoke_window() -> vec2f {
+    let axis = weather_vector(F.ahead);
+    let centre = dot(axis,plume_centre());
+    let extent = dot(abs(axis),vec3f(0.5*SMOKE_SIZE));
+    let lo = max(0.0,centre-extent);
+    return vec2f(lo,max(0.001,centre+extent-lo));
+}

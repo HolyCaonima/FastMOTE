@@ -1,4 +1,4 @@
-//! uses earth-axis weather-space weather-page-grid weather-dictionary weather-detail weather-pages weather-cube weather-virtual weather-tree weather-find optical-polynomial optical-water optical-section
+//! uses optical-puff earth-axis weather-space weather-page-grid weather-dictionary weather-detail weather-pages weather-cube weather-virtual weather-tree weather-find optical-polynomial optical-water optical-section
 // Cut the active octrees vertically through the eye. Both panels use the
 // same links as the ray integrals. The larger section covers 12 km, the
 // smaller 12 m. Leave the rest of the live view visible while flying.
@@ -82,7 +82,8 @@ fn section(at: vec2f, span: f32, pixels: f32) -> vec3f {
             let uvw = SMOKE_ORIGIN+(weather_vector(rel)-F.smoke_site)/SMOKE_SIZE;
             if (F.plume>0.0 && all(uvw>=vec3f(0.0)) && all(uvw<=vec3f(1.0))) {
                 let n = f32(textureDimensions(plume_field).x);
-                smoke_ = F.plume*textureSampleLevel(plume_field,repeat_,(uvw*(n-1.0)+0.5)/n,0.0).x;
+                smoke_ = F.plume*(textureSampleLevel(plume_field,repeat_,(uvw*(n-1.0)+0.5)/n,0.0).x+
+                                 puff_at((uvw-SMOKE_ORIGIN)*SMOKE_SIZE));
             }
         }
         let depth = hit.x/4096u;

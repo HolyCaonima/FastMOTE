@@ -5,3 +5,4 @@
 105 RCDATA "LICENSE-FastMOTE.txt"
 106 RCDATA "earth-v1.bin"
 107 RCDATA "earth-data.txt"
+111 RCDATA "terrain-data.txt"

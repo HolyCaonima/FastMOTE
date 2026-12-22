@@ -119,6 +119,32 @@ fn chords(@builtin(global_invocation_id) id: vec3u) {
     results[i] = vec4f(metres*(chord.x+chord.y),metres*sigma/96.0,chord.z,chord.w);
 }
 
+// Count the strict coarse candidates on the real knot grid. This probe
+// ignores opaque depth so that a ridge cannot hide an unsafe acceptance.
+@compute @workgroup_size(64)
+fn long_chords(@builtin(global_invocation_id) id: vec3u) {
+    let i = id.x;
+    let knot = i/256u;
+    let uv = (vec2f(f32(i%16u),f32((i/16u)%16u))+0.5)/16.0;
+    let ray = ray_of(uv*vec2f(F.width,F.height));
+    let a = far_edge(knot);
+    let b = min(far_edge(knot+1u),WEATHER_RANGE/length(ray));
+    results[i]=vec4f(0.0);
+    if (b<=a) { return; }
+    let mid = ray*(0.5*(a+b));
+    let diff = ray*(b-a);
+    let candidate = coarse_chord(mid,diff,water_level(mid,diff),0.00018*F.weather_step,3u);
+    var mass = 0.0;
+    for (var k=0u; k<96u; k++) {
+        let p = weather_point(mid+diff*((f32(k)+0.5)/96.0-0.5));
+        let d = planet_media(p,0.0);
+        mass += d.x+d.y;
+    }
+    let metres = length(diff);
+    results[i] = vec4f(metres*(candidate.x+candidate.y),metres*mass/96.0,
+                       f32(candidate.z>=0.0),f32(chord_support(mid,diff)!=0u));
+}
+
 // A separate experiment for the light that lies outside the local map.
 // Compare the shell response and the old projected point to a dense
 // ray at fixed spatial footprint. No fitted shell in the reference.
@@ -187,4 +213,21 @@ fn paths(@builtin(global_invocation_id) id: vec3u) {
         stable = exp(-path_tau(fixed,extent,controls.z,rates));
     }
     results[id.x] = vec4f(exp(-tau),max(0.0,arcs.y-arcs.x),max(0.0,arcs.w-arcs.z),stable);
+}
+
+// Direct point samples at the requested footprint. Bypass the octree,
+// slab support tests, fitted optical profile and adaptive subdivision.
+@compute @workgroup_size(64)
+fn finite_water(@builtin(global_invocation_id) id: vec3u) {
+    let a = points[2u*id.x];
+    let b = points[2u*id.x+1u];
+    let dir = normalize(b.xyz);
+    let step = (b.w-a.w)/1024.0;
+    var tau = 0.0;
+    for (var i=0u; i<1024u; i++) {
+        let point = a.xyz+dir*(a.w+(f32(i)+0.5)*step);
+        let sigma = planet_media(weather_point(point),4.0);
+        tau += (sigma.x+sigma.y)*step;
+    }
+    results[id.x] = vec4f(exp(-tau));
 }

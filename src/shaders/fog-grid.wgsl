@@ -22,6 +22,9 @@ fn fog_index(z: f32, count: f32) -> f32 {
 }
 // Most mountains piercing the cloud deck are in the first few kilometres.
 // Keep even spacing there before opening the remaining knots to the horizon.
+// A short, dense optical prefix moves with the emitter in projected
+// depth. Spatial columns and lighting knots keep their own resolutions.
+const NEAR_KNOTS = ACROSS*ROWS;
 fn far_edge(i: u32) -> f32 {
     let tail = max(0.0, f32(i) - EVEN_KNOTS);
     return JOIN + METRES * f32(i) + BEND * tail * tail;

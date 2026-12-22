@@ -1,4 +1,4 @@
-//! uses optical-profile weather-space weather-page-grid weather-dictionary weather-detail weather-pages weather-cube weather-virtual weather-globe weather-local weather-tree
+//! uses optical-puff optical-profile weather-space weather-page-grid weather-dictionary weather-detail weather-pages weather-cube weather-virtual weather-globe weather-local weather-tree
 // One workgroup owns eight nodes. One lane per octant samples the live
 // medium. Compile the field on shared vertices, independently of the
 // diagnostic centre probes. The next pass bounds the decoded residuals.
@@ -17,6 +17,10 @@
 
 fn smoke_possible(q: vec3f, radius: f32) -> bool {
     if (F.plume <= 0.0 || tree_max(q) > 0.5*SMOKE_SIZE + radius) { return false; }
+    for (var i=0u; i<F.puff_count; i++) {
+        let k = puff(i);
+        if (tree_max(q-(SMOKE_ORIGIN-0.5)*SMOKE_SIZE-k.xyz)<=radius+k.w) { return true; }
+    }
     if (radius >= 0.9) { return true; }
     let n = textureDimensions(smoke).x;
     let coord = (q/SMOKE_SIZE + 0.5) * f32(n) - 0.5;
@@ -97,7 +101,7 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) la
     if ((mask & SMOKE_BIT) != 0u) {
         let uv = SMOKE_ORIGIN + (weather_vector(rel)-F.smoke_site)/SMOKE_SIZE;
         if (all(uv >= vec3f(0.0)) && all(uv <= vec3f(1.0))) {
-            soot = textureSampleLevel(smoke,linear_,uv,0.0).a * F.plume;
+            soot = (textureSampleLevel(smoke,linear_,uv,0.0).a + puff_at((uv-SMOKE_ORIGIN)*SMOKE_SIZE))*F.plume;
         }
     }
     let density = vec4f(water,soot,water.x + water.y + soot);

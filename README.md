@@ -11,13 +11,24 @@ through the global climate pages. Distant views and shadows share the same spher
 intervals, including the far side of a grazing cloud bank. At orbital distances the
 [terrain depth correction](docs/optical-range.md#轨道地形与光程终点) keeps coarse
 splats from cutting rings through the clouds.
+[Finite optical queries and measurements](docs/optical-transport.md) cover the GPU
+batch API, local light transport, measured errors and the remaining separate camera paths.
 
 **Windows x64** · Run `FastMOTE.exe` from the project root. The app opens a Win32 window and draws
 directly into a Vulkan 1.3 swapchain. It needs a graphics driver with 64-bit buffer atomics, dynamic
 rendering, large storage buffers and enough device memory for the planet. The executable embeds its
-scripts, shader binaries, [Earth data](docs/earth.md) and licence notices. The initial
-terrain comes from GMT's 6 arc minute SRTM15+ relief. NOAA PSL's 1991 to 2020
-NCEP/NCAR climate normals initialise the global weather. Both work offline.
+scripts, shader binaries, [Earth seed](docs/earth.md) and licence notices.
+**Keep the [terrain directory](public/terrain) with the viewer.** It contains
+1.97 GB of offline elevation pages. For a portable installation, copy this
+directory beside the executable as `terrain`.
+
+[Solid terrain](docs/terrain.md) starts with GMT's 6 arc minute SRTM15+
+relief. A background thread reads 1 minute and 15 second pages from disk
+as the camera moves and turns. Copernicus GLO-30 provides 1 arc second
+samples over 157 by 195 km around the standard landing. The title bar
+shows DEM progress during a refill and DEM fallback for unavailable data.
+NOAA PSL's 1991 to 2020 NCEP/NCAR climate normals initialise the global
+weather. Run `node scripts/check-terrain.mjs` with Node 24 to check the files.
 
 | Action | Input |
 | --- | --- |
@@ -27,6 +38,7 @@ NCEP/NCAR climate normals initialise the global weather. Both work offline.
 | Toggle the climate and weather pages from orbit or the medium sections near the ground | F6 |
 | Move, ascend, descend, look and adjust speed | WASD, Space, C, left drag, wheel |
 | Place thin smoke near the landing point | 2 |
+| Toggle three overlapping moving smoke puffs at the emitter | 4 |
 | Cycle weather, lower or lift clouds, freeze simulation | 1, Z, E |
 | Toggle weather or temporal reconstruction | Y, Q |
 | Reset, full screen, leave full screen or quit | R, F11, Esc |
@@ -34,6 +46,12 @@ NCEP/NCAR climate normals initialise the global weather. Both work offline.
 The **天气** and **参数** menus select presets and adjust cloud and fog properties, smoke, wind,
 scattering, shafts and time of day. Balanced is the default. Run `FastMOTE.exe --fast` or
 `FastMOTE.exe --ultra` to change quality.
+
+At **F2**, pick **天气 → 积云**, then **E** to freeze the view. Under **参数 → 云边细节**,
+choose **减少** four times to remove fine erosion. The large lobes, gaps and shaded
+bases should remain. **增加** restores the edges in steps of 0.25. **R** resets the
+scene and detail to 1. The same planet control is `window.mote.fog.cloudDetail`
+(0 to 1). Cloud cover, convection, base and depth shape the larger banks.
 
 Press **O** and **F6** for the virtual texture views. The north-up upper panel shows
 relief and total water in the pinned climate tiles. The cross marks the camera. The lower one spans 262 km around the point beneath the eye.
@@ -48,6 +66,12 @@ green shows fog and orange shows smoke. The grid follows actual world cells. The
 the sections and restores temporal upscaling. The **参数** menu adjusts the smoke phase
 parameter `g` from −0.9 to 0.9, with 0.35 as an artistic starting point. The browser test
 scene exposes `window.mote.fog.smokeG` and `window.mote.fog.section` on the planet.
+Use `window.mote.fog.showPuffs` to toggle the example. With that off, set
+`window.mote.fog.puffs` to an array of up to four objects such as
+`{ centre: [0, 0.6, 0], radius: 0.2, rate: 1.5 }`. The centre is east, up and
+north in metres from the emitter. The radius is in metres and the peak
+extinction is in inverse metres before the plume strength multiplier.
+Each sphere must fit inside the six metre simulation box.
 
 ## Build the desktop app
 
@@ -64,11 +88,16 @@ Naga compiles the WGSL sources to SPIR-V offline. CMake links the C++ Vulkan ren
 QuickJS-NG into the executable. Node and the build tools are unnecessary on the target machine.
 See [weather design and checks](docs/weather.md) for details.
 
+- `npm run check:transport` compares an independent CPU path tracer with angular sweeps.
 - `npm run check:planet` runs numeric probes and an automated window test under Vulkan validation.
 - `npm run check:planet -- --all` runs the probes in all three profiles and the window test in Balanced.
 - `npm run bench:planet -- balanced` measures a 1080p descent with idle checks and GPU timestamps.
 - `npm run bench:planet -- balanced --smoke` measures a ground view with a running emitter. Add `--passes` to separate simulation, field construction and integration.
 - `npm run bench:planet -- ultra --passes` also prints weather pass costs per frame and per call.
+- `npm run build:native -- -March` builds a matched midpoint control in `scratch/FastMOTE-march.exe`. It changes integration inside smoke cells only. Set `FASTMOTE_EXE` to choose a binary for the native test and benchmark scripts.
+- `node scripts/bench-transport.mjs prior.exe FastMOTE.exe scratch/FastMOTE-march.exe` runs five guarded comparisons and a separate pass breakdown. Keep a prior executable before rebuilding.
+  Use the [same terrain in every build](docs/optical-timings.md). To continue an interrupted series, append `--resume` and the directory the script printed. The three build hashes must match.
+- `node scripts/compare-transport.mjs first second` compares two saved sets of native swapchain BMPs. Preserve `scratch/vk-*.bmp` in a separate directory after each native check. Use `--prior` only for the original 14-frame route.
 - `npm run film:planet` sends the Ultra flight to FFmpeg and writes `scratch/showcase/planet-flight.mp4`.
 
 ## Optional legacy browser regression scenes

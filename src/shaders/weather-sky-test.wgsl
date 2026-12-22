@@ -78,3 +78,31 @@ fn local_air(@builtin(global_invocation_id) id: vec3u) {
     let b = abs(truth.left-trans);
     output[i] = vec4f(max(max(a.x,a.y),a.z),max(max(b.x,b.y),b.z),mu,distance);
 }
+
+// Independent midpoint reference for oblique, finite air-only paths.
+// Share the boundary illumination tables, but no step choice, response
+// composition, height primitive or analytic average with the solver.
+@group(0) @binding(7) var<storage,read> endpoints: array<vec4f>;
+@compute @workgroup_size(64)
+fn finite_air(@builtin(global_invocation_id) id: vec3u) {
+    let a = endpoints[2u*id.x];
+    let b = endpoints[2u*id.x+1u];
+    let d = normalize(b.xyz);
+    let nu = clamp(dot(d,F.sun),-1.0,1.0);
+    let ds = (b.w-a.w)/4096.0;
+    var tau = vec3f(0.0);
+    var light = vec3f(0.0);
+    for (var j=0u; j<4096u; j++) {
+        let offset = a.xyz+d*(a.w+(f32(j)+0.5)*ds);
+        let h = height_after(F.high,dot(normalize(offset),normalize(-F.middle)),length(offset)*0.001);
+        let mu = dot(normalize(offset-F.middle),F.sun);
+        let m = air_coefficients(exp(-h/8.0),exp(-h/1.2),ozone_at(h));
+        let direct = SUN_POWER*sun_through(h,mu)*(m.gas*gas_phase(nu)+m.dust*dust_phase(nu));
+        let ambient = (SUN_POWER*many_at(h,mu)+NIGHT)*(m.gas+m.dust);
+        let delta = m.lost*(ds*0.001);
+        light += exp(-tau-0.5*delta)*(direct+ambient)*(ds*0.001);
+        tau += delta;
+    }
+    output[2u*id.x] = vec4f(exp(-tau),0.0);
+    output[2u*id.x+1u] = vec4f(light,0.0);
+}

@@ -4,6 +4,7 @@ import type { Gpu } from './device.ts';
 import type { Air } from './air.ts';
 import { emptyWorld, planetWeather } from './planet-weather.ts';
 import { pageDirectory } from './weather-pages.ts';
+import { incidentField } from './exchange.ts';
 import { makeSmoke } from './smoke.ts';
 import { mediumTree, mediumNodeBytes, opticalBytes } from './medium-tree.ts';
 import { makeClimate } from './climate.ts';
@@ -71,9 +72,11 @@ export async function weatherPasses(gpu: Gpu, quality: Quality, frame: GPUBuffer
     const atlas = device.createTexture({
         label: 'weather coefficients', size: [w * across, h * rows], format: 'rgba16float', usage: RENDER_ATTACHMENT | TEXTURE_BINDING,
     }).createView();
-    const near = volume('near integral', [w, h, across * rows]).createView();
+    const fine = planet ? { fast: 48, balanced: 64, ultra: 96 }[quality] : 0;
+    const near = volume('near integral', [w, h, across * rows + fine]).createView();
     const metadata = planet ? 1 : 0;
-    const optical = volume('deep light', [n, n, slices + 1 + metadata]).createView();
+    const planes = planet ? Number(/const PLUME_PLANES = (\d+)u/.exec(shaderText('common'))![1]) : 0;
+    const optical = volume('deep light', [n, n, slices + 1 + metadata + planes]).createView();
     const indirect = volume('diffuse light', [n / 2, n / 2, slices / 2 + 1 + metadata]).createView();
     const transport = bind(gpu, diffuse, optical, repeat, indirect);
     const shafts = volume('shadowed air', [w, h, slices]).createView();
@@ -84,7 +87,7 @@ export async function weatherPasses(gpu: Gpu, quality: Quality, frame: GPUBuffer
     // history volume between frames, even on the largest profile.
     const far = [0, 1].map(i => volume('distant integral ' + i, farSize).createView());
     const stops = device.createTexture({ label: 'opaque limits', size: [fw, fh], format: 'rg32float', usage: STORAGE_BINDING | TEXTURE_BINDING }).createView();
-    const [through, many, whole, added, left] = air.looks;
+    const [through, , whole, added, left] = air.looks;
     const climate = planet ? undefined : await makeClimate(gpu, frame, grain, repeat);
     // The simulation lattice is world data. Resampling the relief at different
     // quality settings shifted a single cloud's base by 265 metres.
@@ -100,13 +103,17 @@ export async function weatherPasses(gpu: Gpu, quality: Quality, frame: GPUBuffer
     const cells = tree?.nodes ?? device.createBuffer({ size: mediumNodeBytes, usage: GPUBufferUsage.STORAGE });
     const samples = tree?.atlas ?? grain;
     const envelopes = tree?.envelopes ?? device.createBuffer({ size: opticalBytes, usage: GPUBufferUsage.STORAGE });
+    const beam = smoke && await computeProgram(gpu, 'weather-beam');
+    const projection = smoke && beam && bind(gpu, beam, frame, smoke.soot, smoke.blocks, optical);
     const sun = bind(gpu, map, frame, detail, repeat, optical, field, world, cells, directory, samples, envelopes);
     const banks = bind(gpu, deposit, frame, detail, repeat, ...shadows, optical, field, world, cells, samples, directory, envelopes);
     const beams = bind(gpu, shade, frame, optical, repeat, through!, linear, null, shafts, ...shadows);
+    const incident = smoke && await incidentField(gpu, { fast: 16, balanced: 24, ultra: 32 }[quality],
+        frame, detail, repeat, world, field, directory, smoke.soot, linear, optical, shadows, through!, whole!);
     const integrate = bind(gpu, scan, frame, atlas, through!, null, whole!, linear, near, shafts, added!, left!,
-        indirect, repeat, smoke?.soot ?? grain, optical, smoke?.blocks ?? noHits, ...shadows, cells);
-    const distant = far.map((out, i) => bind(gpu, trace, frame, detail, repeat, ...shadows, optical, through!, many!, whole!, linear,
-        added!, left!, near, far[1 - i]!, out, stops, shafts, field, indirect, world, globe?.bounds ?? noHits, directory, cells, envelopes, samples));
+        indirect, repeat, smoke?.soot ?? grain, optical, smoke?.blocks ?? noHits, ...shadows, incident?.view ?? grain);
+    const distant = far.map((out, i) => bind(gpu, trace, frame, detail, repeat, ...shadows, optical, through!, null, whole!, linear,
+        added!, left!, near, far[1 - i]!, out, stops, shafts, field, indirect, world, globe?.bounds ?? noHits, directory, cells));
     let bound: { depth: GPUTexture; seen: GPUBuffer; group: GPUBindGroup } | undefined;
     const dispatch = (encoder: GPUCommandEncoder, named: Named, label: string, pipeline: GPUComputePipeline, group: GPUBindGroup, x: number, y: number) => {
         const pass = encoder.beginComputePass(named(label));
@@ -114,6 +121,9 @@ export async function weatherPasses(gpu: Gpu, quality: Quality, frame: GPUBuffer
         pass.setBindGroup(0, group);
         pass.dispatchWorkgroups(Math.ceil(x / 8), Math.ceil(y / 8));
         pass.end();
+    };
+    const project = (encoder: GPUCommandEncoder, named: Named) => {
+        if (beam && projection) dispatch(encoder, named, 'weather beam', beam, projection, n, n);
     };
     const light = (encoder: GPUCommandEncoder, named: Named) => {
         dispatch(encoder, named, 'weather light', map, sun, n, n);
@@ -139,10 +149,10 @@ export async function weatherPasses(gpu: Gpu, quality: Quality, frame: GPUBuffer
         dispatch(encoder, named, 'weather scan', scan, integrate, w, h);
         dispatch(encoder, named, 'weather far', trace, distant[index]!, fw, fh);
     };
-    const bytes = 8 * (fw * fh + w * h * (2 * across * rows + slices) + 2 * fw * fh * (knots + 2) + n * n * (slices + 1 + metadata))
+    const bytes = 8 * (fw * fh + w * h * (2 * across * rows + fine + slices) + 2 * fw * fh * (knots + 2) + n * n * (slices + 1 + metadata + planes))
         + 2 * n * n * (slices / 2 + 1 + metadata) + Array.from({ length: levels }, (_, i) => 4 * (128 >> i) ** 3).reduce((a, b) => a + b, 0);
     return {
-        receivers: { near, far, optical, repeat, shafts, grain: detail, world, directory }, referenceWorld, grain, climate, field, globe, smoke, tree, noHits, light, draw,
-        bytes: bytes + (climate?.bytes ?? 0) + (globe?.bytes ?? directory.size) + (smoke?.bytes ?? 0) + (tree?.bytes ?? cells.size + envelopes.size),
+        receivers: { near, far, optical, repeat, shafts, grain: detail, world, directory }, referenceWorld, grain, climate, field, globe, smoke, tree, incident, noHits, project, light, draw,
+        bytes: bytes + (incident?.bytes ?? 0) + (climate?.bytes ?? 0) + (globe?.bytes ?? directory.size) + (smoke?.bytes ?? 0) + (tree?.bytes ?? cells.size + envelopes.size),
     };
 }

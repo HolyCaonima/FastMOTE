@@ -1,5 +1,7 @@
 # Windows x64. All downloaded build dependencies stay inside the workspace.
+param([string] $Output = 'FastMOTE.exe', [switch] $March)
 $ErrorActionPreference = 'Stop'
+if ($March -and !$PSBoundParameters.ContainsKey('Output')) { $Output = 'scratch/FastMOTE-march.exe' }
 Set-Location (Split-Path -Parent $PSScriptRoot)
 function Assert-LastBuildStep([string] $name) {
     if ($LASTEXITCODE -ne 0) { throw "$name failed with code $LASTEXITCODE" }
@@ -31,7 +33,9 @@ if (!(Test-Path "$env:RUSTUP_HOME\toolchains\1.95.0-x86_64-pc-windows-msvc\bin\r
 }
 cargo build --manifest-path native/shaders/Cargo.toml --locked
 Assert-LastBuildStep 'Offline shader compiler'
-& .\scratch\compiler\debug\mote-spirv.exe scratch/spv
+$variants = @()
+if ($March) { $variants += '--march' }
+& .\scratch\compiler\debug\mote-spirv.exe scratch/spv @variants
 Assert-LastBuildStep 'SPIR-V generation'
 foreach ($stage in (Get-ChildItem scratch/spv/*.spv)) {
     spirv-val --target-env vulkan1.3 $stage.FullName
@@ -50,5 +54,5 @@ Assert-LastBuildStep 'CMake'
 (Get-Item native/assets.rc).LastWriteTime = Get-Date
 cmake --build scratch/build --config Release --target FastMOTE --parallel 8
 Assert-LastBuildStep 'Native Vulkan application'
-Copy-Item -LiteralPath scratch/build/Release/FastMOTE.exe -Destination FastMOTE.exe -Force
-Write-Output "Ready: $pwd\FastMOTE.exe"
+Copy-Item -LiteralPath scratch/build/Release/FastMOTE.exe -Destination $Output -Force
+Write-Output "Ready: $(Resolve-Path -LiteralPath $Output)"

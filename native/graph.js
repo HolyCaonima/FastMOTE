@@ -79,6 +79,7 @@ export function retired(index) {
 }
 export const device = {
     uploadEarth: (terrain, climate) => vk('earth',terrain.ref,climate.ref),
+    terrainPages: (atlas,orders) => new Uint32Array(vk('terrain',atlas.ref,orders?.buffer ?? null)),
     queue: {
         writeBuffer(buffer, offset, data) {
             vk('write',buffer.ref,offset,data.buffer ?? data,data.byteOffset ?? 0,data.byteLength);

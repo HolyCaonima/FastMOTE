@@ -2,9 +2,13 @@
  * metres above the landing point. Only the camera needs this elevation. */
 import type { Camera, Vec3 } from '../camera.ts';
 
+// Ground reported by the native foot rays at the standard landing site.
+export const LANDING_HEIGHT = 1553.43;
+
 // The default route descends through a high-density column, then curves back
 // over the ridge as the ground nears.
-export const CLOUD_VIEW = 1050;
+// Keep the surveyed cloud column at its original altitude above sea level.
+export const CLOUD_VIEW = 2792.70 - LANDING_HEIGHT;
 export const ABOVE_CLOUD = CLOUD_VIEW + 1350;
 
 export function placeCamera(camera: Camera, up: Vec3, radius: number, h: number, pitch: number, turn: number, offset: number) {

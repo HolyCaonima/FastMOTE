@@ -1,4 +1,4 @@
-//! uses optical-profile light chart sun dome air sky sky-view fog-grid weather-space weather-shadow weather-air fog-view weather-page-grid weather-dictionary weather-detail weather-pages weather-cube weather-virtual weather-globe weather-horizon optical-segment optical-shell optical-sun weather-orbit
+//! uses optical-profile light chart sun dome air sky sky-view fog-grid weather-space weather-shadow weather-air fog-view weather-page-grid weather-dictionary weather-detail weather-pages weather-cube weather-virtual weather-globe optical-phase weather-lighting weather-horizon optical-segment optical-shell optical-sun optical-direct weather-orbit
 // WHY: closes gaps, then turns the winning splat of each pixel into light. One look-up a pixel: the
 // material was worked out when the splat was made, so this costs the same whatever the world is made of.
 

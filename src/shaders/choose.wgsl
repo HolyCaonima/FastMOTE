@@ -1,4 +1,4 @@
-//! uses field forest stones
+//! uses field forest stones earth-axis terrain-tiles terrain-ready
 // WHY: decides what ground exists and what is drawn, for every brick at once, with nothing asked of the
 // processor. In order: choose, control, retire, accept, orders; then the bricks are made; then commit.
 //
@@ -222,7 +222,7 @@ fn choose(@builtin(global_invocation_id) id: vec3u) {
 
     var wish = 0u;
     // Only children that would be kept: with `keep` above 1, ground out of view was made and let go again in every frame.
-    if (n.kids == NONE && can_split && need > max(1.0, keep)) {
+    if (n.kids == NONE && can_split && need > max(1.0, keep) && ready_to_split(n.at,n.level)) {
         // Worst first, but what is in view before what is not: served by need alone, the ground on screen waited
         // until the store was full of ground behind the eye, and rocks came in for seconds.
         let bucket = min(63u, u32(log2(need) * 6.0) + select(0u, SEEN_FIRST, in_view));

@@ -88,5 +88,5 @@ fn deposit(s: Slice) -> @location(0) vec4f {
         sigma = slab(p,delta,width,false)+slab(p,delta,width,true);
     }
     if (sigma <= 1e-7) { return vec4f(0.0); }
-    return vec4f(sigma, lit_fraction(rel, diff), contact_tau(p, length(rel), sigma), water_tau(p, true));
+    return vec4f(sigma, lit_fraction(rel, diff), contact_tau(p, length(rel), sigma)+plume_tau(rel), water_tau(p, true));
 }

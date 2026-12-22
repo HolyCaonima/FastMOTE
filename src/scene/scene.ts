@@ -1,5 +1,7 @@
 /** WHY: what the renderer needs to know of anything made of splats, and nothing more. */
 
+import type { View, Vec3 } from '../camera.ts';
+
 /** The renderer's own buffers, for scenes that decide themselves what to draw. */
 export interface Desk {
     readonly uniform: GPUBuffer;
@@ -11,6 +13,8 @@ export interface Desk {
 }
 
 export interface Scene {
+    /** Update disk-backed inputs from the same view used for this frame. */
+    stream?(view: View, soon: {eye: Vec3; ahead: Vec3} | null): void;
     readonly pageCount: number;
     /** Places are whole numbers of this many metres. */
     readonly unit: number;

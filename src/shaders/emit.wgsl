@@ -1,4 +1,4 @@
-//! uses field earth-axis earth forest stones skin
+//! uses field earth-axis earth terrain-tiles survey forest stones skin
 // WHY: turns a brick's field into splats. Every cell the surface passes through gives one splat, pulled
 // onto the surface. Normal and colour are worked out here, once, and so is the look of the parent at the same
 // spot: a new splat starts out as a piece of its parent and slides from there to itself.
@@ -82,7 +82,7 @@ fn elder_at(list: u32, job: Job, p: vec3f) -> Surface {
 
 // Where a brick is small beside a wave, its corners say enough for all splats between. Levels from LAND_SMOOTH
 // are so beside the waves of the land. Of the colour's waves it depends on the level.
-const LAND_SMOOTH = 11u;        // a brick is 2 km wide, the shortest wave 33
+const LAND_SMOOTH = 11u;        // sample land trends at brick corners
 const FOLD_BITS = ROOT_BITS + 6u;       // a fold must be 64 bricks long: the thinnest layer shows any error
 fn land_between(spot: Spot, p: vec3f, level: u32) -> Land {
     if (level < LAND_SMOOTH) { return land_at(spot); }
@@ -213,7 +213,7 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) l:
         let end = with_stones(list, sample(base, p), p, job.level);
         let n = normalize(end.field.xyz + vec3f(0.0, 1e-5, 0.0));
         let spot = Spot(corner, p * h);
-        let place_ = place_at(spot, h, land_between(spot, p, job.level), select(end.field.w * h, 0.0, end.on >= 0), elevation(spot));
+        let place_ = place_at(spot, h, land_between(spot, p, job.level), select(end.field.w * h, 0.0, end.on >= 0), surface_height(spot));
         let bare = bare_of(place_, spot, job.level);
         let own = skin(list, place_, 0u, bare.x, p, n, job.level, end.on);
         var packed = vec2u(pack_normal(n, own.rough), pack_colour(own.colour));

@@ -191,6 +191,22 @@ export async function verifyChords(gpu,renderer,output,read,assert,console,pose)
     }
     console.log('Camera intervals',pose,{n,wet,treeHits,jump,leaf,mae,compiled,worst});
     assert.ok(treeHits>1000 && jump>20 && leaf>1000,'Missing wet camera paths');
+    const long=await computeProgram(gpu,'weather-probe',{entry:'long_chords'});
+    const far=bind(gpu,long,renderer.uniform,grain,repeat,world,field,null,null,output,
+        null,null,tree.nodes,tree.atlas,null,directory,tree.envelopes);
+    const knots=4096;
+    const d=await runProbe(device,long,far,output,read,knots*16,knots/64);
+    let supported=0, occupied=0, accepted=0, peak=0;
+    for(let i=0;i<d.length;i+=4) {
+        supported+=d[i+3];
+        if(d[i+1]>0.0001) occupied++;
+        if(d[i+2]) {
+            accepted++;
+            peak=Math.max(peak,Math.abs(Math.exp(-d[i])-Math.exp(-d[i+1])));
+        }
+    }
+    console.log('Regional candidates',pose,{knots,supported,occupied,accepted,peak});
+    assert.ok(occupied>0 && peak<0.01,'Bad regional chord');
     assert.ok(compiled<0.00015 && mae<0.002 && worst<0.10,'Camera chord differs from procedural field');
 }
 
@@ -243,4 +259,33 @@ export async function verifyPrefix(gpu,renderer,output,read,assert,console,heigh
     }
     console.log('Radial air',{height,mean,peak,trans,worst,index,alt:data[index*4+2],p95});
     assert.ok(mean<0.001 && peak<0.008 && trans<0.001 && worst<0.006,'Radial air error');
+}
+
+export async function verifyReceivers(gpu,renderer,output,read,assert,console) {
+    const {device}=gpu;
+    const {near,optical,repeat}=renderer.fog.bindings;
+    const linear=device.createSampler({magFilter:'linear',minFilter:'linear'});
+    const test=await computeProgram(gpu,'weather-integral-test',{entry:'receivers'});
+    const group=bind(gpu,test,renderer.uniform,null,null,null,renderer.fog.passes.smoke.soot,
+        null,null,output,null,null,near,optical,linear,repeat);
+    const n=4096;
+    const data=await runProbe(device,test,group,output,read,n*32,n/64);
+    for(const [name,index] of [['camera',0],['behind',4],['inside',4]]) {
+        let count=0,wet=0,sum=0,old=0;
+        const errors=[];
+        for(let i=0;i<n;i++) {
+            if(index && (i%2===0)!==(name==='behind')) continue;
+            const j=8*i+index;
+            const truth=data[j+1];
+            if(truth<0.97) wet++;
+            count++;
+            const e=Math.abs(truth-data[j]);
+            errors.push(e);
+            sum+=e;
+            old+=Math.abs(truth-(index ? 1 : data[j+2]));
+        }
+        errors.sort((a,b)=>a-b);
+        console.log('Plume receiver',name,{count,wet,mae:sum/count,prior:old/count,p95:errors[Math.floor(0.95*count)],peak:errors[count-1]});
+        assert.ok(wet>150 && sum<0.3*old && sum/count<0.016,'Inaccurate finite smoke prefix '+name);
+    }
 }

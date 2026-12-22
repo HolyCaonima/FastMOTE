@@ -1,4 +1,4 @@
-//! uses optical-profile light chart air sky sky-view fog-grid weather-space weather-page-grid weather-dictionary weather-detail weather-pages weather-cube weather-virtual weather-globe weather-horizon weather-local weather-density weather-shadow weather-contact weather-visibility weather-scatter weather-air weather-source weather-tree weather-find optical-polynomial optical-water optical-segment optical-shell optical-sun
+//! uses optical-profile light chart air sky sky-view fog-grid weather-space weather-page-grid weather-dictionary weather-detail weather-pages weather-cube weather-virtual weather-globe weather-horizon weather-local weather-density weather-shadow weather-contact weather-visibility optical-phase weather-lighting weather-scatter weather-air weather-source weather-tree weather-find optical-segment optical-shell optical-sun
 // WHY: beyond the raster grid, skip clear intervals analytically. Keep depth
 // knots so a hill, the sky and a camera inside the cloud can share a column.
 // Temporal reconstruction follows the moving water, independently of terrain.
@@ -24,11 +24,8 @@
 @group(0) @binding(19) var transport : texture_3d<f32>;
 @group(0) @binding(20) var world : texture_3d<f32>;
 @group(0) @binding(22) var<uniform> page_table : array<vec4i,PAGE_SLOTS>;
-@group(0) @binding(21) var<storage, read> bounds : vec2u;
+@group(0) @binding(21) var<storage, read> bounds : array<vec2u>;
 @group(0) @binding(23) var<storage,read> weather_nodes : array<MediumNode>;
-@group(0) @binding(24) var<storage,read> envelopes : array<OpticalBounds>;
-@group(0) @binding(25) var medium_atlas : texture_3d<f32>;
-
 // Extend by one column on each side for bilinear reconstruction. Keep the full
 // last knot, even when the surface lies only just beyond the previous one.
 fn beyond(id: vec2u, size: vec2u) -> f32 {
@@ -46,8 +43,8 @@ fn bank_range(beam: vec3f, cloud: bool, limit: f32) -> vec2f {
     var layer = nominal_span(cloud);
     if (F.planet != 0u) {
         let follow = select(1.0, 1.0 - smoothstep(0.0, 450.0, F.cloud_base), cloud);
-        let below = f32(bounds.x) * follow;
-        let above = mix(EARTH_CEILING, f32(bounds.y), follow);
+        let below = f32(bounds[0].x) * follow;
+        let above = mix(EARTH_CEILING, f32(bounds[0].y), follow);
         layer += vec2f(-below, below + above);
     }
     // Bound the curved surface by the extreme sagitta over this ray.
@@ -57,23 +54,43 @@ fn bank_range(beam: vec3f, cloud: bool, limit: f32) -> vec2f {
     return clamp(vec2f(min(span.x, span.y), max(span.x, span.y)), vec2f(JOIN), vec2f(limit));
 }
 
-// Reject a whole knot only when its datum comes entirely from the
-// fit. Streamed ground or an unresolved residual can cross either bank.
+// The far path may cross a blend from the outer terrain chart to the
+// fitted climate. Include both and a texel on each side for filtering.
+// Never infer the height of rock from the climate where a live chart wins.
+fn relief_range(start: vec2f, finish: vec2f) -> vec2f {
+    let a = min(start,finish)/192.0+63.0;
+    let b = max(start,finish)/192.0+65.0;
+    let lo = vec2u(clamp(a,vec2f(0.0),vec2f(127.0)))/8u;
+    let hi = vec2u(clamp(b,vec2f(0.0),vec2f(127.0)))/8u;
+    var range_ = vec2u(0u);
+    for (var y=lo.y; y<=hi.y; y++) {
+        for (var x=lo.x; x<=hi.x; x++) {
+            range_ = max(range_,bounds[1u+x+16u*y]);
+        }
+    }
+    return vec2f(10500.0-f32(range_.x),f32(range_.y)-2000.0);
+}
+
 fn clear_column(fit: ShellFit, beam: vec3f, low: vec2f, high: vec2f) -> bool {
     if (fit.residual>0.0) { return false; }
     let z = fit.range_;
     let cloud = high.x<z.y && high.y>z.x;
     let fog = low.x<z.y && low.y>z.x;
-    let outside = max(abs(beam.x),abs(beam.z))*z.x >= 12100.0;
-    if (!outside && (fog || F.cloud_base<450.0)) { return false; }
     let curve = dot(beam.xz,beam.xz)/12742000.0;
     let y = F.fog_origin.y+z*(beam.y+z*curve);
     let sag = 0.25*curve*(z.y-z.x)*(z.y-z.x);
-    let bounds_ = column_bounds(y,vec2f(fit.near.a,fit.far.a),sag,fit.delta.a);
-    let bottom = bounds_.x-1.0;
-    let top = bounds_.y+1.0;
-    return (!cloud || bottom>F.cloud_base+F.cloud_depth || top<F.cloud_base) &&
-           (!fog || bottom>F.fog_top || top<F.fog_top-F.fog_depth);
+    let climate_ = column_bounds(y,vec2f(fit.near.a,fit.far.a),sag,fit.delta.a);
+    var land = climate_;
+    let lateral = max(abs(beam.x),abs(beam.z))*z;
+    if (lateral.x<12100.0 && (fog || F.cloud_base<450.0)) {
+        if (lateral.x<500.0) { return false; }
+        let terrain = relief_range(beam.xz*z.x,beam.xz*z.y);
+        land = vec2f(min(y.x,y.y)-sag-terrain.y,max(y.x,y.y)-terrain.x);
+        if (lateral.y>8200.0) { land = vec2f(min(land.x,climate_.x),max(land.y,climate_.y)); }
+    }
+    let deck = mix(land,climate_,smoothstep(0.0,450.0,F.cloud_base));
+    return (!cloud || deck.x>F.cloud_base+F.cloud_depth+1.0 || deck.y<F.cloud_base-1.0) &&
+           (!fog || land.x>F.fog_top+1.0 || land.y<F.fog_top-F.fog_depth-1.0);
 }
 
 fn reproject(ray: vec3f, depth: f32, edge: f32, sample_: vec4f, count: f32, at_surface: bool) -> vec4f {
@@ -102,8 +119,42 @@ fn reproject(ray: vec3f, depth: f32, edge: f32, sample_: vec4f, count: f32, at_s
     return mix(sample_, clamp(prior, sample_ - band, sample_ + band), weight);
 }
 
-// The reference heights for the direct and diffuse lobes are common
-// to every ray. Only the phase functions depend on view direction.
+// Interpolate the missing portions of the two optical paths. The map
+// already weights its optical depths, while diffuse energy is unweighted.
+fn regional_light(p: vec3f, rel: vec3f, up: vec3f, distance: f32, radial: f32,
+                  sigma: vec2f, footprint: f32, air: vec4f, band: vec4f) -> WaterLight {
+    // A vertical ray stays inside both maps all the way to orbit. Its
+    // last regional samples must use the same chords as its continuation.
+    let rates = vec2f(F.cloud_density,F.fog_density);
+    let soot = plume_tau(rel);
+    var cloud: DiffuseMap;
+    var mist: DiffuseMap;
+    if (radial<1.0) {
+        cloud = indirect_water(p,true);
+        mist = indirect_water(p,false);
+        cloud.weight *= 1.0-radial;
+        mist.weight *= 1.0-radial;
+    }
+    var off = WaterColumns();
+    if (any(min(cloud.weight,mist.weight)<vec2f(1.0))) {
+        let land = mix(globe_land(p.xz,air.a),air.a,radial);
+        off = sky_columns(rel-F.middle,p.y,up,sigma,rates,footprint,0.0,air,land,band);
+        // At low sun the slanted projection can miss even a near sample.
+        // Continue the full solar chord used by the adjacent raster slabs.
+        if (distance<6200.0 && cloud.weight.x<1.0 && F.weather_sun.y>0.0) {
+            let traced = extend_sun(p,0.0,1.0);
+            off.cloud.x = mix(traced,off.cloud.x,smoothstep(3000.0,6200.0,distance));
+        }
+        if (all(max(cloud.weight,mist.weight)==vec2f(0.0))) { return distant_light(off,soot); }
+    }
+    let depth = (1.0-radial)*vec2f(water_tau(p,false),water_tau(p,true)) + vec2f(soot,0.0)
+              + (1.0-cloud.weight)*off.cloud + (1.0-mist.weight)*off.mist;
+    let high = mix(column_energy(off.cloud,true),cloud.energy,cloud.weight);
+    let low = mix(column_energy(off.mist,false),mist.energy,mist.weight);
+    return WaterLight(depth,high*low);
+}
+
+// The local columns share the sun angle at the eye.
 var<workgroup> day: Daylight;
 
 @compute @workgroup_size(8, 8)
@@ -123,9 +174,8 @@ fn main(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_inde
     let front = min(low.x, high.x);
     let hit = min(WEATHER_RANGE, textureLoad(stops, id.xy, 0).g);
     let end = min(beyond(id.xy, size.xy), max(select(JOIN, low.y, low.y > low.x), select(JOIN, high.y, high.y > high.x)));
-    let view = ray/len;
-    let phase = horizon_phase(view);
-    let near_t = textureSampleLevel(near_field, level_, vec3f(uv, 1.0), 0.0).a;
+    let L = on_ray(day,ray);
+    let near_t = textureSampleLevel(near_field, level_, vec3f(uv, (f32(NEAR_KNOTS)-0.5)/f32(textureDimensions(near_field).z)), 0.0).a;
     let sequence = fract(unit(hash2(id.x,id.y))+f32(F.weather_phase)*0.618034)-0.5;
     let jitter = 0.5+select(0.0,select(0.76,0.58,F.planet!=0u)*sequence,F.history>0.0);
     // Fast spends less on columns. Give each one shorter intervals in
@@ -133,6 +183,9 @@ fn main(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_inde
     let air_stride = select(F.weather_step, 0.77, F.weather_step > 1.0);
     var response = vec4f(0.0,0.0,0.0,1.0);
     var moment = 0.0;
+    // An estimate of the contribution of merged light pairs, accumulated
+    // in front-to-back order against the current optical prefix.
+    var light_left = 0.012*F.weather_step;
     var z = front;
     var out_ = vec4f(0.0, 0.0, 0.0, 1.0);
     var surface_light = out_;
@@ -144,7 +197,6 @@ fn main(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_inde
             // A knot is a regional parent chord. Fit its inherited
             // climate once, even when many optical children need detail.
             var column_: ShellFit;
-            var compiled = vec4f(0.0,0.0,-1.0,0.0);
             let left = z;
             let inverse = 1.0/(stop-left);
             if (F.planet!=0u) {
@@ -164,13 +216,6 @@ fn main(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_inde
                     textureStore(result,vec3u(id.xy,i),out_);
                     continue;
                 }
-                // Treat the whole knot as a candidate. A surface or a
-                // profile boundary inside it needs separate prefixes.
-                let low_ok = low.x>=stop || low.y<=left || (low.x<=left && low.y>=stop);
-                let high_ok = high.x>=stop || high.y<=left || (high.x<=left && high.y>=stop);
-                if ((hit<=left || hit>=stop) && low_ok && high_ok) {
-                    compiled = coarse_chord(mid,diff,water_level(mid,diff),0.00018*F.weather_step,3u);
-                }
             }
             // Keep a strict work bound even for a grazing ray through two decks.
             let narrow = F.planet != 0u && abs(beam.y) > 0.6 && edge > 18000.0;
@@ -179,7 +224,7 @@ fn main(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_inde
                 let in_low = z >= low.x && z < low.y;
                 let in_high = z >= high.x && z < high.y;
                 if (!in_low && !in_high) {
-                    z = min(end, min(select(end, low.x, low.x > z), select(end, high.x, high.x > z)));
+                    z = min(stop, min(select(end, low.x, low.x > z), select(end, high.x, high.x > z)));
                     continue;
                 }
                 let next = min(stop, min(select(stop, low.y, in_low), select(stop, high.y, in_high)));
@@ -222,7 +267,6 @@ fn main(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_inde
                 let vertical = stride_y * min(F.weather_step, 1.0) / max(abs(beam.y), 0.001);
                 let nominal = min(step_m, vertical);
                 var dz = min(until - z, max(nominal, (until - z) / max(1.0, f32(budget - j))));
-                if (compiled.z>=0.0) { dz=stop-z; clear_m=0.0; }
                 if (clear_m > 0.0 && dz * len <= clear_m * 1.001) {
                     z += dz;
                     continue;
@@ -245,27 +289,21 @@ fn main(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_inde
                     let mid = ray*(z+0.5*dz);
                     let centre = normalize(mid-F.middle);
                     band = weather_band(centre*PAGE_RADIUS-cross(F.world_drift,centre),footprint);
-                    if (compiled.z>=0.0) {
-                        front_water = compiled.xy;
-                        back_water = select(vec2f(0.0),front_water,pair);
-                        media = front_water+back_water;
-                    } else {
-                        // The short pairs resolve the full band. Read its
-                        // two octaves from the resident procedural pages.
-                        for (var k = 0u; k < select(1u, 2u, pair); k++) {
-                            let t = at + f32(k) * step;
-                            let rel = ray*t;
-                            let n = normalize(rel-F.middle);
-                            let position = along_beam(beam,t);
-                            let air = path_column(column_,n,(t-left)*inverse,true);
-                            let land = globe_land(position.xz,air.a);
-                            let rise = step*(beam.y+dot(beam.xz,beam.xz)*t/6371000.0);
-                            let density = globe_interval(n,local_phase(rel,n),position.y,abs(rise),air,land,footprint,
-                                                        vec2f(F.cloud_density,F.fog_density),false,band,true);
-                            if (k==0u) { front_water = density; }
-                            else { back_water = density; }
-                            media += density;
-                        }
+                    // The short pairs resolve the full band. Read its
+                    // two octaves from the resident procedural pages.
+                    for (var k = 0u; k < select(1u, 2u, pair); k++) {
+                        let t = at + f32(k) * step;
+                        let rel = ray*t;
+                        let n = normalize(rel-F.middle);
+                        let position = along_beam(beam,t);
+                        let air = path_column(column_,n,(t-left)*inverse,true);
+                        let land = globe_land(position.xz,air.a);
+                        let rise = step*(beam.y+dot(beam.xz,beam.xz)*t/6371000.0);
+                        let density = globe_interval(n,local_phase(rel,n),position.y,abs(rise),air,land,footprint,
+                                                    vec2f(F.cloud_density,F.fog_density),false,band,true);
+                        if (k==0u) { front_water = density; }
+                        else { back_water = density; }
+                        media += density;
                     }
                     // Integrate a two-piece optical prefix. A constant or
                     // distance-linear source needs one query at its weighted
@@ -283,7 +321,8 @@ fn main(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_inde
                         media *= 0.5;
                         let influence = near_t*response.a*mass*min(ratio,1.0-ratio);
                         let contrast = abs(u-v)+abs(front_water.x-back_water.x)*dt;
-                        split_source = influence*contrast>0.012*F.weather_step;
+                        var charge = influence*contrast;
+                        split_source = charge>light_left;
                         // A hard shadow can cross a uniform bank. Bound the
                         // possible weight of the weaker half before paying
                         // for a separate light query at both centroids.
@@ -291,8 +330,10 @@ fn main(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_inde
                             let p0 = along_beam(beam,z+step*optical_centre(u));
                             let p1 = along_beam(beam,z+step*(1.0+optical_centre(v)));
                             let variation = abs(exp(-water_tau(p0,false))-exp(-water_tau(p1,false)));
-                            split_source = influence*variation>0.006*F.weather_step;
+                            charge += influence*variation;
+                            split_source = influence*variation>0.006*F.weather_step || charge>light_left;
                         }
+                        if (!split_source) { light_left-=charge; }
                     }
                 } else {
                     media.x = valley_water(along_beam(beam, at), footprint) * (1.0 - smoothstep(0.74 * limit, limit, at));
@@ -306,32 +347,27 @@ fn main(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_inde
                     let sigma = media.x+media.y;
                     if (sigma<=0.0) { continue; }
                     let p = along_beam(beam, at);
-                    var orbital = 0.0;
-                    var missing = 0.0;
-                    if (F.planet != 0u) {
-                        // Switch the entire source together. The horizon and
-                        // the local map each cover their own share of sunlight.
-                        missing = missing_sun(p);
-                        let off_map = smoothstep(0.0, 0.8, missing) * smoothstep(3000.0, 6200.0, at * len);
-                        orbital = max(smoothstep(13500.0, 27000.0, at * len), off_map);
+                    var visible = 1.0;
+                    if (at < 6500.0 && p.y < 2100.0) {
+                        visible = mix(lit_fraction(ray*at,ray*extent),1.0,smoothstep(4400.0,6500.0,at));
                     }
                     var source = vec3f(0.0);
-                    if (orbital < 1.0) {
-                        var tau = water_tau(p, false);
-                        if (F.planet == 0u) { tau = valley_contact(p, at * len, tau); }
-                        else { tau = extend_sun(p, tau, missing); }
-                        let above = water_tau(p, true);
-                        var visible = 1.0;
-                        if (at < 6500.0 && p.y < 2100.0) {
-                            visible = mix(lit_fraction(ray * at, ray * extent), 1.0, smoothstep(4400.0, 6500.0, at));
+                    if (F.planet==0u) {
+                        let tau = valley_contact(p,at*len,water_tau(p,false));
+                        source = scatter_light(L,vec4f(sigma,visible,tau,water_tau(p,true)),p);
+                    } else {
+                        let point = ray*at-F.middle;
+                        let up = normalize(point);
+                        let distance = at*len;
+                        let radial = smoothstep(13500.0,27000.0,distance);
+                        var lighting = L;
+                        // The solar angle changes with the curvature of the planet.
+                        if (radial>0.0) {
+                            let mu = mix(F.weather_sun.y,dot(up,F.sun),radial);
+                            lighting.day = daylight_at(0.0,mu);
                         }
-                        source = scatter_light(on_ray(day,ray), vec4f(sigma, visible, tau, above), p);
-                    }
-                    if (orbital > 0.0) {
-                        let point = ray * at - F.middle;
-                        let distant = horizon_source(point,p.y*0.001,normalize(point),view,phase,media,
-                                                     vec2f(F.cloud_density,F.fog_density),footprint,0.0,climate_at_start,band);
-                        source = mix(source, distant, orbital);
+                        let light = regional_light(p,ray*at,up,distance,radial,media,footprint,climate_at_start,band);
+                        source = water_source(lighting,p.y,sigma,visible,light);
                     }
                     let old = response.a;
                     response = add_segment(response,sigma*extent*len,droplet(source,uv,air_at,at*len*0.001));

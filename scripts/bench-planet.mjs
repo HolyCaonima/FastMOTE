@@ -17,7 +17,7 @@ const smoke = process.argv.includes('--smoke');
 const args = ['--benchmark', '--'+quality];
 if (smoke) args.push('--smoke');
 if (passes) args.push('--passes');
-const job=spawnSync(resolve('FastMOTE.exe'),args,{cwd:'scratch',windowsHide:true});
+const job=spawnSync(resolve(process.env.FASTMOTE_EXE ?? 'FastMOTE.exe'),args,{cwd:'scratch',windowsHide:true});
 if(job.error) throw job.error;
 const log=readFileSync('scratch/native-bench.log','utf8');
 if(job.status!==0) throw Error(log);

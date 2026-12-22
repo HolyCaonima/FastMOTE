@@ -2,10 +2,12 @@
 use naga::{back::spv, valid, AddressSpace, ImageClass, TypeInner};
 use std::{env, fs, io::Write, path::Path};
 
+mod counts;
+
 const MODULES: &str = "choose gather gather_splits refine refine_splits emit show cut hull splat wide shade
     filter pops feet present sharpen upscale chart-cut chart-splat chart-sun chart-top air-tables haze
     weather-world weather-paint weather-fill weather-relief weather-smoke weather-depth weather-noise weather-light-map weather-branches weather-section
-    weather-bounds weather-sky-test weather-soot weather-probe weather-vt-test weather-integral-test weather-resolved weather-reference weather-shafts weather-diffuse weather-far fog-slices fog-scan";
+    weather-exchange weather-exchange-test weather-mixed-test weather-trace weather-trace-counts weather-beam weather-bounds weather-sky-test weather-soot weather-probe weather-vt-test weather-integral-test weather-resolved weather-reference weather-shafts weather-diffuse weather-far fog-slices fog-scan";
 
 fn source(name: &str) -> String {
     let read = |s: &str| fs::read_to_string(format!("src/shaders/{s}.wgsl")).unwrap();
@@ -17,7 +19,11 @@ fn source(name: &str) -> String {
         .and_then(|l| l.strip_prefix("//! uses "))
     {
         for dep in deps.split_whitespace() {
-            text += &read(dep);
+            if dep == "optical-particle" && env::args().any(|arg| arg == "--march") {
+                text += &read("optical-march");
+            } else {
+                text += &read(dep);
+            }
         }
     }
     text += &file;
@@ -60,7 +66,11 @@ fn source(name: &str) -> String {
     result
 }
 fn compile(name: &str, path: &Path, output: &mut Vec<u8>) -> Result<usize, String> {
-    let text = source(name);
+    let (name, text) = if name == "weather-trace-counts" {
+        ("weather-trace", counts::instrument(source("weather-trace")))
+    } else {
+        (name, source(name))
+    };
     let m = naga::front::wgsl::parse_str(&text).map_err(|e| e.emit_to_string(&text))?;
     let info = valid::Validator::new(valid::ValidationFlags::all(), valid::Capabilities::all())
         .validate(&m)

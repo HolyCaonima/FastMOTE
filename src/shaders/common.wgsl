@@ -4,6 +4,10 @@
 // SRTM15+ at 6 arc minutes reaches 6276 m. The local SDF has its own bounds.
 const EARTH_CEILING = 6400.0;
 
+// Attenuation for diffuse water transport. Sun then sky, cloud then mist
+// in each pair. Both the filtered map and standalone columns use these.
+const WATER_DIFFUSE = vec4f(0.52,0.56,0.74,0.72);
+
 struct Frame {
     eye_at  : vec3i,    // where the eye is: whole steps of `unit` metres from the world's middle
     focal   : f32,      // pixels per unit of tangent
@@ -92,7 +96,14 @@ struct Frame {
     vent : vec2f,
     deck_motion : vec2f,
     smoke_g : f32,
+    puff_count : u32,
+    puff0 : vec4f,
+    puff1 : vec4f,
+    puff2 : vec4f,
+    puff3 : vec4f,
+    puff_rate : vec4f,
     page_drift : vec3f, // wind displacement when this generation of pages was filled
+    cloud_detail : f32, // strength of the two smallest cloud octaves
     line_centre : vec4f, // eye cross basis vector, then negative dot product
     line_right : vec4f,
     line_up : vec4f,
@@ -100,6 +111,10 @@ struct Frame {
 
 const SMOKE_ORIGIN = vec3f(0.5, 0.16, 0.5);
 const SMOKE_SIZE = 6.0;
+// The first planes of the deep map hold four consecutive solar depths
+// per texel. The last plane remains the water column datum.
+const SOOT_BLOCK = 2u;
+const PLUME_PLANES = 24u;
 
 // Where the view's axis meets the picture, in pixels from its corner: the middle, moved by this frame's shift
 // (src/gpu/upscaler.ts). Every pass that goes between a pixel and a direction asks here, or the passes would draw

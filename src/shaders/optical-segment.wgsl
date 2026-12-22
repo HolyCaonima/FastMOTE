@@ -19,3 +19,26 @@ fn add_segment(prefix: vec4f, tau: f32, source: vec3f) -> vec4f {
     let w = prefix.w*opacity_mass(tau);
     return vec4f(prefix.xyz+w*source,prefix.w-w);
 }
+
+// Spectral formal solution. Depth is additive even when scattering is
+// disabled or an opaque channel has already underflowed to zero.
+struct OpticalResponse {
+    light: vec3f,
+    depth: vec3f,
+}
+fn optical_weight(tau: vec3f) -> vec3f {
+    return select(1.0-exp(-tau),tau*(1.0-tau*(0.5-tau/6.0)),tau<vec3f(0.01));
+}
+fn compose_optics(a: OpticalResponse, b: OpticalResponse) -> OpticalResponse {
+    return OpticalResponse(a.light+exp(-a.depth)*b.light,a.depth+b.depth);
+}
+
+// Error in T at exit, error in T before a change of source and the
+// residual of the directional source. Values refer to this interval.
+fn transport_error(tau: f32, thickest: f32, end: f32, prefix: f32, variation: f32,
+                   residual: f32, background: f32) -> vec2f {
+    let transmission = exp(-max(0.0,tau-end))*opacity_mass(end);
+    let radiance = transmission*background+opacity_mass(prefix)*variation+
+                   opacity_mass(thickest+end)*residual;
+    return vec2f(transmission,radiance);
+}

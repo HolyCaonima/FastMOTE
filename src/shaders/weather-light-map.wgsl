@@ -82,14 +82,15 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     }
     let high = light_domain(true,land,datum);
     let low = light_domain(false,land,datum);
-    let count = f32(size.z - 1u - F.planet);
+    let first = F.planet*PLUME_PLANES;
+    let count = f32(size.z - 1u - F.planet - first);
     var tau = vec4f(0.0);
-    textureStore(optical, vec3u(id.xy, u32(count)), tau);
+    textureStore(optical, vec3u(id.xy, first+u32(count)), tau);
     for (var i = i32(count) - 1; i >= 0; i--) {
         let f = f32(i)/count;
         let cloud = column(xz, high, f, true, count, fit);
         let mist = column(xz, low, f, false, count, fit);
         tau += vec4f(cloud.r, mist.r, cloud.g, mist.g);
-        textureStore(optical, vec3u(id.xy, u32(i)), tau);
+        textureStore(optical, vec3u(id.xy, first+u32(i)), tau);
     }
 }
