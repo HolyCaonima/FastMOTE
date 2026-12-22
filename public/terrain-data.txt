@@ -1,0 +1,12 @@
+FastMOTE terrain v2
+
+Global land heights from SRTM15+ v2.7, Tozer et al. (2019), doi:10.1029/2019EA000658.
+15 arc second and one arc minute pixel-registered relief supplied by Generic Mapping Tools.
+https://www.generic-mapping-tools.org/remote-datasets/earth-relief.html
+
+Regional heights produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+Copernicus DEM GLO-30, doi:10.5270/ESA-c5d3d65, accessed 2026-12-22
+from https://registry.opendata.aws/copernicus-dem/
+
+Cropping, filtering, tiling, fixed point encoding and the procedural
+detail below the measured scales are FastMOTE processing.
